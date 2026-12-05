@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {
   DEFAULT_TASK_CONFIG,
   getTodayDateKey,
-  TaskSystemConfig,
+  type TaskSystemConfig,
 } from '../src/utils/taskRules.ts';
 
 const __filename = fileURLToPath(import.meta.url);

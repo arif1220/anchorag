@@ -34,8 +34,8 @@ import {
   isPaidTaskNumber,
   normalizeProfitTier,
   resolveUserTaskRule,
-  ReviewSiteConfig,
-  TaskLevelRule,
+  type ReviewSiteConfig,
+  type TaskLevelRule,
 } from './src/utils/taskRules.ts';
 import {
   calculateTxBalanceDelta,
@@ -2204,7 +2204,8 @@ async function startServer() {
     res.json({ok: true});
   });
 
-  const isProd = process.env.NODE_ENV === 'production';
+  const isCompiledBundle = path.basename(__filename) === 'server.js';
+  const isProd = process.env.NODE_ENV === 'production' || isCompiledBundle;
 
   if (!isProd) {
     const {createServer: createViteServer} = await import('vite');

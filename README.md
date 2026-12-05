@@ -29,9 +29,9 @@ git push -u origin main
 
 ## Deploy Live on Hostinger (Node.js Web App / VPS)
 1. Connect your GitHub repository in **Hostinger hPanel -> Websites -> Add Website -> Node.js Web App** (select **Node.js 22**).
-2. Set the build and start commands:
-   - **Build command**: `npm install && npm run build`
-   - **Start command**: `npm start`
+2. Set the build and entry/start configuration:
+   - **Build command**: `npm run build` (builds `dist/` and bundles Express entry `server.js`)
+   - **Entry file / Start command**: `server.js` (or `npm start`)
 3. Add Environment Variables in Hostinger:
    - `NODE_ENV=production`
    - `ADMIN_PASSWORD=your-strong-admin-password`
