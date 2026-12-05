@@ -1,11 +1,39 @@
-<div align="center">
+# AnchoragCoin — Crypto Mining Pool & Spot Exchange
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Institutional crypto hashrate pool, live spot exchange, referral-gated registration, KYC withdrawal verification, and Admin management panel.
 
-  <h1>Built with AI Studio</h2>
+## Features
+- **Live Market Prices**: Real-time price feed via server-side `/api/ticker` proxy (CoinGecko + Binance.US).
+- **Referral-Gated Sign Up**: Registration requires an active Admin-issued referral code (`ANCHORAG2026` seeded initially; manage codes in Admin Panel).
+- **KYC Withdrawal Gate**: Withdrawals are locked until a user submits KYC documents and an Admin approves them.
+- **Admin Panel**: Manage KYC approvals/rejections, generate/toggle referral codes, and inspect/adjust user balances.
+- **3D WebGL UI**: Interactive Three.js orbital backdrop and 3D mining core.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Local Development
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
+Open `http://localhost:3000`.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Push to GitHub
+```bash
+git init
+git add .
+git commit -m "Initial AnchoragCoin release"
+git branch -M main
+git remote add origin https://github.com/<YOUR_USERNAME>/<YOUR_REPO>.git
+git push -u origin main
+```
 
-</div>
+## Deploy Live on Hostinger (Node.js Web App / VPS)
+1. Connect your GitHub repository in **Hostinger hPanel -> Websites -> Add Website -> Node.js Web App** (select **Node.js 22**).
+2. Set the build and start commands:
+   - **Build command**: `npm install && npm run build`
+   - **Start command**: `npm start`
+3. Add Environment Variables in Hostinger:
+   - `NODE_ENV=production`
+   - `ADMIN_PASSWORD=your-strong-admin-password`
+   - `SESSION_SECRET=your-random-32-char-secret`
+4. Deploy and open your live domain. Persistent user, KYC, and referral data is stored in `.data/store.json` on the server.

@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --ac-bg: #060b14;
+  --ac-shell: rgba(11, 18, 32, 0.92);
+  --ac-surface: #111b2e;
+  --ac-surface-alt: #162238;
+  --ac-border: #22324f;
+  --ac-accent: #22d3ee;
+  --ac-accent-strong: #06b6d4;
+  --ac-accent-ink: #04101d;
+  --ac-text: #e6eef8;
+  --ac-muted: #8ea4c4;
+  --ac-up: #10b981;
+  --ac-down: #f43f5e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--ac-bg);
+  color: var(--ac-text);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-card {
+  background-color: var(--ac-surface);
+  border: 1px solid var(--ac-border);
+}
+
+.ac-surface-alt {
+  background-color: var(--ac-surface-alt);
+  border: 1px solid var(--ac-border);
+}
+
+/* Custom sleek scrollbar inside the app shell */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(142, 164, 196, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.4);
+}
