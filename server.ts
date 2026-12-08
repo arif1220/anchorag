@@ -6,9 +6,11 @@ import {
   ALL_WALLET_ASSETS,
   createEmptyBalances,
   createEmptyTaskState,
+  exportStoreSnapshot,
   generateInviteCode,
   generateUid,
   hashPassword,
+  importStoreBackup,
   loadStore,
   sanitizeUser,
   saveStore,
@@ -284,6 +286,7 @@ function requireAdmin(req: express.Request, res: express.Response): boolean {
 }
 
 async function startServer() {
+  loadStore();
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -702,6 +705,8 @@ async function startServer() {
       amount?: number;
       feeUsdt?: number;
       address?: string;
+      fromSpotUsdt?: number;
+      fromSalaryUsdt?: number;
     };
 
     const asset = String(body.asset ?? 'USDT').trim().toUpperCase();
@@ -736,21 +741,41 @@ async function startServer() {
     let fromSalaryUsdt: number | undefined;
 
     if (asset === 'USDT') {
-      const split = calculateCombinedWithdrawalSplit({
-        amount: rawAmount,
-        spotUsdt: spotAvail,
-        youtubeSalaryUsdt: target.youtubeSalaryUsdt ?? 0,
-      });
-      if (!split.valid) {
-        res.status(400).json({error: split.error ?? 'Insufficient combined USDT balance.'});
-        return;
+      const salaryAvail = Number(Math.max(0, target.youtubeSalaryUsdt ?? 0).toFixed(2));
+      const hasExplicitSplit =
+        typeof body.fromSpotUsdt === 'number' && typeof body.fromSalaryUsdt === 'number';
+      if (hasExplicitSplit) {
+        const reqSpot = Number(Math.max(0, body.fromSpotUsdt!).toFixed(2));
+        const reqSalary = Number(Math.max(0, body.fromSalaryUsdt!).toFixed(2));
+        if (reqSalary > salaryAvail + 0.001) {
+          res.status(400).json({error: 'Requested YouTube Task Salary exceeds your YT Salary balance.'});
+          return;
+        }
+        if (reqSpot > spotAvail + 0.001) {
+          res.status(400).json({error: 'Requested Spot withdrawal amount exceeds your Spot balance.'});
+          return;
+        }
+        if (Math.abs(reqSpot + reqSalary - rawAmount) > 0.02) {
+          res.status(400).json({error: 'Total withdrawal amount must equal YT Salary + Withdrawal Amount.'});
+          return;
+        }
+        fromSpotUsdt = reqSpot;
+        fromSalaryUsdt = reqSalary;
+      } else {
+        const split = calculateCombinedWithdrawalSplit({
+          amount: rawAmount,
+          spotUsdt: spotAvail,
+          youtubeSalaryUsdt: salaryAvail,
+        });
+        if (!split.valid) {
+          res.status(400).json({error: split.error ?? 'Insufficient combined USDT balance.'});
+          return;
+        }
+        fromSpotUsdt = split.fromSpotUsdt;
+        fromSalaryUsdt = split.fromSalaryUsdt;
       }
-      fromSpotUsdt = split.fromSpotUsdt;
-      fromSalaryUsdt = split.fromSalaryUsdt;
       target.balances.USDT = Number(Math.max(0, spotAvail - fromSpotUsdt).toFixed(2));
-      target.youtubeSalaryUsdt = Number(
-        Math.max(0, (target.youtubeSalaryUsdt ?? 0) - fromSalaryUsdt).toFixed(2),
-      );
+      target.youtubeSalaryUsdt = Number(Math.max(0, salaryAvail - fromSalaryUsdt).toFixed(2));
     } else {
       if (rawAmount > spotAvail) {
         res.status(400).json({error: `Insufficient ${asset} balance.`});
@@ -1702,6 +1727,21 @@ async function startServer() {
     });
     saveStore(store);
     res.json({user: sanitizeUser(target)});
+  });
+
+  app.get('/api/admin/backup', (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    res.json(exportStoreSnapshot());
+  });
+
+  app.post('/api/admin/restore', (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const result = importStoreBackup(req.body);
+      res.json(result);
+    } catch {
+      res.status(400).json({error: 'Invalid backup JSON format.'});
+    }
   });
 
   // ---- ADMIN TRADES WIN/LOSS & CRUD ----

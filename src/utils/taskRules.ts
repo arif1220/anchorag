@@ -194,6 +194,63 @@ export function calculateCombinedWithdrawalSplit(params: {
   };
 }
 
+export function calculateExplicitWithdrawalBreakdown(params: {
+  includeYoutubeSalary: boolean;
+  youtubeSalaryUsdt: number;
+  spotWithdrawalInput: number;
+  spotBalanceUsdt: number;
+}): {
+  valid: boolean;
+  error?: string;
+  fromSalaryUsdt: number;
+  fromSpotUsdt: number;
+  totalWithdrawalUsdt: number;
+} {
+  const ytAvail = Number(Math.max(0, params.youtubeSalaryUsdt).toFixed(2));
+  const spotAvail = Number(Math.max(0, params.spotBalanceUsdt).toFixed(2));
+  const fromSalaryUsdt = params.includeYoutubeSalary ? ytAvail : 0;
+  const rawSpot = Number.isFinite(params.spotWithdrawalInput) ? params.spotWithdrawalInput : 0;
+
+  if (rawSpot < 0) {
+    return {
+      valid: false,
+      error: 'Withdrawal amount cannot be negative.',
+      fromSalaryUsdt,
+      fromSpotUsdt: 0,
+      totalWithdrawalUsdt: fromSalaryUsdt,
+    };
+  }
+
+  const fromSpotUsdt = Number(rawSpot.toFixed(2));
+  const totalWithdrawalUsdt = Number((fromSalaryUsdt + fromSpotUsdt).toFixed(2));
+
+  if (fromSpotUsdt > spotAvail) {
+    return {
+      valid: false,
+      error: `Withdrawal amount exceeds Spot USDT balance ($${spotAvail.toFixed(2)}).`,
+      fromSalaryUsdt,
+      fromSpotUsdt,
+      totalWithdrawalUsdt,
+    };
+  }
+  if (totalWithdrawalUsdt <= 0) {
+    return {
+      valid: false,
+      error: 'Enter a withdrawal amount or include YouTube Task Salary.',
+      fromSalaryUsdt,
+      fromSpotUsdt,
+      totalWithdrawalUsdt,
+    };
+  }
+
+  return {
+    valid: true,
+    fromSalaryUsdt,
+    fromSpotUsdt,
+    totalWithdrawalUsdt,
+  };
+}
+
 export function getTodayDateKey(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }

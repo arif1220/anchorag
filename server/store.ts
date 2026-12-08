@@ -11,7 +11,10 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.resolve(__dirname, '..', '.data');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(process.cwd(), '.data');
+const LEGACY_PARENT_STORE_PATH = path.resolve(__dirname, '..', '.data', 'store.json');
 const STORE_PATH = path.resolve(DATA_DIR, 'store.json');
 
 export type KycStatus = 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -593,6 +596,45 @@ function ensureDataDir(): void {
   }
 }
 
+function parseStorePayload(parsed: Partial<StoreSchema>, defaults: StoreSchema): StoreSchema {
+  return {
+    adminPasswordHash: parsed.adminPasswordHash ?? null,
+    defaultTradeMode: parsed.defaultTradeMode ?? 'AUTO',
+    supportConfig: {
+      ...DEFAULT_SUPPORT_CONFIG,
+      ...(parsed.supportConfig ?? {}),
+    },
+    taskConfig: {
+      dailyTaskLimit: parsed.taskConfig?.dailyTaskLimit ?? DEFAULT_TASK_CONFIG.dailyTaskLimit,
+      levelRules:
+        Array.isArray(parsed.taskConfig?.levelRules) && parsed.taskConfig.levelRules.length > 0
+          ? parsed.taskConfig.levelRules
+          : structuredClone(DEFAULT_TASK_CONFIG.levelRules),
+      reviewSites:
+        Array.isArray(parsed.taskConfig?.reviewSites) && parsed.taskConfig.reviewSites.length > 0
+          ? parsed.taskConfig.reviewSites
+          : structuredClone(DEFAULT_TASK_CONFIG.reviewSites),
+    },
+    referralCodes:
+      Array.isArray(parsed.referralCodes) && parsed.referralCodes.length > 0
+        ? parsed.referralCodes
+        : defaults.referralCodes,
+    miningPlans:
+      Array.isArray(parsed.miningPlans) && parsed.miningPlans.length > 0
+        ? parsed.miningPlans
+        : defaults.miningPlans,
+    depositNetworks:
+      Array.isArray(parsed.depositNetworks) && parsed.depositNetworks.length > 0
+        ? parsed.depositNetworks
+        : defaults.depositNetworks,
+    coinConfigs:
+      Array.isArray(parsed.coinConfigs) && parsed.coinConfigs.length > 0
+        ? parsed.coinConfigs
+        : defaults.coinConfigs,
+    users: Array.isArray(parsed.users) ? parsed.users.map(normalizeUser) : [],
+  };
+}
+
 export function loadStore(): StoreSchema {
   if (memoryStore) return memoryStore;
   const defaults = defaultStore();
@@ -600,40 +642,39 @@ export function loadStore(): StoreSchema {
     if (fs.existsSync(STORE_PATH)) {
       const raw = fs.readFileSync(STORE_PATH, 'utf8');
       const parsed = JSON.parse(raw) as Partial<StoreSchema>;
-      memoryStore = {
-        adminPasswordHash: parsed.adminPasswordHash ?? null,
-        defaultTradeMode: parsed.defaultTradeMode ?? 'AUTO',
-        supportConfig: {
-          ...DEFAULT_SUPPORT_CONFIG,
-          ...(parsed.supportConfig ?? {}),
-        },
-        taskConfig: {
-          dailyTaskLimit: parsed.taskConfig?.dailyTaskLimit ?? DEFAULT_TASK_CONFIG.dailyTaskLimit,
-          levelRules:
-            Array.isArray(parsed.taskConfig?.levelRules) && parsed.taskConfig.levelRules.length > 0
-              ? parsed.taskConfig.levelRules
-              : structuredClone(DEFAULT_TASK_CONFIG.levelRules),
-          reviewSites:
-            Array.isArray(parsed.taskConfig?.reviewSites) && parsed.taskConfig.reviewSites.length > 0
-              ? parsed.taskConfig.reviewSites
-              : structuredClone(DEFAULT_TASK_CONFIG.reviewSites),
-        },
-        referralCodes:
-          Array.isArray(parsed.referralCodes) ? parsed.referralCodes : defaults.referralCodes,
-        miningPlans:
-          Array.isArray(parsed.miningPlans) && parsed.miningPlans.length > 0
-            ? parsed.miningPlans
-            : defaults.miningPlans,
-        depositNetworks:
-          Array.isArray(parsed.depositNetworks) && parsed.depositNetworks.length > 0
-            ? parsed.depositNetworks
-            : defaults.depositNetworks,
-        coinConfigs:
-          Array.isArray(parsed.coinConfigs) && parsed.coinConfigs.length > 0
-            ? parsed.coinConfigs
-            : defaults.coinConfigs,
-        users: Array.isArray(parsed.users) ? parsed.users.map(normalizeUser) : [],
-      };
+      const loaded = parseStorePayload(parsed, defaults);
+      // Recover users from legacy parent .data/store.json if current store has 0 users
+      if (
+        !process.env.DATA_DIR &&
+        loaded.users.length === 0 &&
+        LEGACY_PARENT_STORE_PATH !== STORE_PATH &&
+        fs.existsSync(LEGACY_PARENT_STORE_PATH)
+      ) {
+        try {
+          const legacyRaw = fs.readFileSync(LEGACY_PARENT_STORE_PATH, 'utf8');
+          const legacyParsed = JSON.parse(legacyRaw) as Partial<StoreSchema>;
+          const legacyStore = parseStorePayload(legacyParsed, defaults);
+          if (legacyStore.users.length > 0) {
+            memoryStore = legacyStore;
+            saveStore(memoryStore);
+            return memoryStore;
+          }
+        } catch {
+          // Ignore unreadable legacy file
+        }
+      }
+      memoryStore = loaded;
+      return memoryStore;
+    }
+    if (
+      !process.env.DATA_DIR &&
+      LEGACY_PARENT_STORE_PATH !== STORE_PATH &&
+      fs.existsSync(LEGACY_PARENT_STORE_PATH)
+    ) {
+      const legacyRaw = fs.readFileSync(LEGACY_PARENT_STORE_PATH, 'utf8');
+      const legacyParsed = JSON.parse(legacyRaw) as Partial<StoreSchema>;
+      memoryStore = parseStorePayload(legacyParsed, defaults);
+      saveStore(memoryStore);
       return memoryStore;
     }
   } catch {
@@ -642,6 +683,62 @@ export function loadStore(): StoreSchema {
   memoryStore = defaults;
   saveStore(memoryStore);
   return memoryStore;
+}
+
+export function exportStoreSnapshot(): {
+  exportedAt: string;
+  version: number;
+  store: StoreSchema;
+} {
+  return {
+    exportedAt: new Date().toISOString(),
+    version: 1,
+    store: structuredClone(loadStore()),
+  };
+}
+
+export function importStoreBackup(payload: unknown): {restoredUsers: number; totalUsers: number} {
+  const current = loadStore();
+  const defaults = defaultStore();
+  const obj = (payload && typeof payload === 'object' ? payload : {}) as {
+    store?: Partial<StoreSchema>;
+  } & Partial<StoreSchema>;
+  const rawStore = obj.store && typeof obj.store === 'object' ? obj.store : obj;
+  const incoming = parseStorePayload(rawStore, defaults);
+
+  const byEmail = new Map(current.users.map((u) => [u.email.toLowerCase(), u]));
+  let restoredUsers = 0;
+  for (const u of incoming.users) {
+    const key = u.email.trim().toLowerCase();
+    if (!key) continue;
+    if (!byEmail.has(key)) {
+      byEmail.set(key, u);
+      restoredUsers += 1;
+    } else {
+      const existing = byEmail.get(key)!;
+      byEmail.set(key, {
+        ...existing,
+        ...u,
+        passwordHash: u.passwordHash || existing.passwordHash,
+      });
+      restoredUsers += 1;
+    }
+  }
+  current.users = Array.from(byEmail.values());
+
+  const seenRefs = new Set(current.referralCodes.map((r) => r.code.toUpperCase()));
+  for (const r of incoming.referralCodes) {
+    if (!seenRefs.has(r.code.toUpperCase())) {
+      current.referralCodes.push(r);
+      seenRefs.add(r.code.toUpperCase());
+    }
+  }
+
+  if (incoming.supportConfig) current.supportConfig = incoming.supportConfig;
+  if (incoming.taskConfig) current.taskConfig = incoming.taskConfig;
+
+  saveStore(current);
+  return {restoredUsers, totalUsers: current.users.length};
 }
 
 export function saveStore(store: StoreSchema): void {

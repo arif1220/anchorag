@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   calculateCombinedWithdrawalSplit,
+  calculateExplicitWithdrawalBreakdown,
   calculatePaidTaskPayout,
   DEFAULT_TASK_CONFIG,
   isPaidTaskNumber,
@@ -68,3 +69,45 @@ test('calculateCombinedWithdrawalSplit combines spot USDT and YouTube Task Salar
   assert.equal(ok.fromSpotUsdt, 100);
   assert.equal(ok.fromSalaryUsdt, 40);
 });
+
+test('calculateExplicitWithdrawalBreakdown auto-sums YT Salary + Spot Withdrawal Amount', () => {
+  const sum = calculateExplicitWithdrawalBreakdown({
+    includeYoutubeSalary: true,
+    youtubeSalaryUsdt: 50,
+    spotWithdrawalInput: 100,
+    spotBalanceUsdt: 150,
+  });
+  assert.equal(sum.valid, true);
+  assert.equal(sum.fromSalaryUsdt, 50);
+  assert.equal(sum.fromSpotUsdt, 100);
+  assert.equal(sum.totalWithdrawalUsdt, 150);
+
+  const ytOnly = calculateExplicitWithdrawalBreakdown({
+    includeYoutubeSalary: true,
+    youtubeSalaryUsdt: 50,
+    spotWithdrawalInput: 0,
+    spotBalanceUsdt: 10,
+  });
+  assert.equal(ytOnly.valid, true);
+  assert.equal(ytOnly.totalWithdrawalUsdt, 50);
+
+  const spotOnly = calculateExplicitWithdrawalBreakdown({
+    includeYoutubeSalary: false,
+    youtubeSalaryUsdt: 50,
+    spotWithdrawalInput: 80,
+    spotBalanceUsdt: 100,
+  });
+  assert.equal(spotOnly.valid, true);
+  assert.equal(spotOnly.fromSalaryUsdt, 0);
+  assert.equal(spotOnly.fromSpotUsdt, 80);
+  assert.equal(spotOnly.totalWithdrawalUsdt, 80);
+
+  const overSpot = calculateExplicitWithdrawalBreakdown({
+    includeYoutubeSalary: true,
+    youtubeSalaryUsdt: 50,
+    spotWithdrawalInput: 200,
+    spotBalanceUsdt: 100,
+  });
+  assert.equal(overSpot.valid, false);
+});
+

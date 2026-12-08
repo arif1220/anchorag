@@ -3,6 +3,7 @@ import {
   Bell,
   Check,
   Copy,
+  Download,
   Edit3,
   Eye,
   KeyRound,
@@ -13,6 +14,7 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  Upload,
   UserPlus,
   X,
   XCircle,
@@ -486,6 +488,54 @@ export default function AdminPanelView({
       await syncAll(`YouTube Task Salary set to $${amountUsdt.toFixed(2)} USDT.`);
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : 'Salary update failed.');
+    }
+  };
+
+  const handleExportBackup = async () => {
+    if (!adminToken) return;
+    try {
+      const snapshot = await apiFetch<Record<string, unknown>>('/api/admin/backup', {
+        token: adminToken,
+      });
+      const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `anchoragcoin-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setActionNotice('Users & settings backup JSON exported.');
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Backup export failed.');
+    }
+  };
+
+  const handleRestoreBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !adminToken) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const res = await apiFetch<{restoredUsers: number; totalUsers: number}>(
+        '/api/admin/restore',
+        {
+          method: 'POST',
+          token: adminToken,
+          body: parsed,
+        },
+      );
+      await syncAll(
+        `Restored ${res.restoredUsers} user(s) from backup (${res.totalUsers} total users saved).`,
+      );
+    } catch (err) {
+      setActionNotice(
+        err instanceof Error ? err.message : 'Could not restore backup JSON file.',
+      );
     }
   };
 
@@ -1501,19 +1551,25 @@ export default function AdminPanelView({
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-3 gap-1.5 p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] text-center font-mono">
+                          <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] text-center font-mono">
                             <div>
-                              <div className="text-[9px] text-[#22D3EE]">YT Task Salary</div>
+                              <div className="text-[9px] text-[#22D3EE]">YT Salary</div>
                               <div className="font-bold text-[#22D3EE]">
                                 ${(u.youtubeSalaryUsdt ?? 0).toFixed(2)}
                               </div>
                             </div>
+                            <span className="text-xs font-bold text-[#8EA4C4]" aria-hidden="true">
+                              +
+                            </span>
                             <div>
                               <div className="text-[9px] text-[#7A90B0]">Withdrawal Amt</div>
                               <div className="font-bold text-[#E6EEF8]">
                                 ${(u.balances.USDT ?? 0).toFixed(2)}
                               </div>
                             </div>
+                            <span className="text-xs font-bold text-[#10B981]" aria-hidden="true">
+                              =
+                            </span>
                             <div>
                               <div className="text-[9px] text-[#10B981]">Total Withdrawal</div>
                               <div className="font-bold text-[#34D399]">
@@ -1658,6 +1714,43 @@ export default function AdminPanelView({
           {/* TAB 2: USERS FULL PROFILE DATA & CRUD */}
           {tab === 'USERS' && overview && (
             <div className="space-y-3">
+              {/* Persistent Storage Backup & Restore Users JSON */}
+              <div className="ac-card rounded-2xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-[#E6EEF8]">
+                    Customer Data Backup &amp; Restore
+                  </div>
+                  <span className="text-[10px] font-mono text-[#22D3EE]">
+                    {overview.users.length} Users Stored
+                  </span>
+                </div>
+                <p className="text-[10px] text-[#8EA4C4] leading-relaxed">
+                  Download a JSON backup before Hostinger redeploys, or upload a previous backup to
+                  restore accounts immediately. Setting <code className="text-[#22D3EE]">DATA_DIR</code>{' '}
+                  on Hostinger also keeps user files outside build folders.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportBackup}
+                    className="py-2 px-3 rounded-xl bg-[#0D1628] border border-[#22D3EE]/45 hover:border-[#22D3EE] text-[#22D3EE] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Export Backup (.json)</span>
+                  </button>
+                  <label className="py-2 px-3 rounded-xl bg-[#10B981]/15 border border-[#10B981]/45 hover:bg-[#10B981]/25 text-[#34D399] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Restore Users (.json)</span>
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={handleRestoreBackupFile}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setShowAddUser(!showAddUser)}
@@ -1802,24 +1895,43 @@ export default function AdminPanelView({
                               {u.region} · {u.language}
                             </span>
                           </div>
-                          <div className="flex justify-between gap-2 text-[#22D3EE]">
-                            <span>YouTube Task Salary:</span>
-                            <span>${(u.youtubeSalaryUsdt ?? 0).toFixed(2)} USDT</span>
-                          </div>
-                          <div className="flex justify-between gap-2 text-[#E6EEF8]">
-                            <span>Withdrawal Amount (Spot):</span>
-                            <span>${(u.balances.USDT ?? 0).toFixed(2)} USDT</span>
-                          </div>
-                          <div className="flex justify-between gap-2 text-[#10B981] font-bold">
-                            <span>Total Withdrawal Amount:</span>
-                            <span>
-                              ${((u.balances.USDT ?? 0) + (u.youtubeSalaryUsdt ?? 0)).toFixed(2)} USDT
+                          <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 p-2 rounded-lg bg-[#08101E] border border-[#1E2E4A] text-center my-1">
+                            <div>
+                              <div className="text-[9px] text-[#22D3EE]">YT Salary</div>
+                              <div className="font-bold text-[#22D3EE]">
+                                ${(u.youtubeSalaryUsdt ?? 0).toFixed(2)}
+                              </div>
+                            </div>
+                            <span className="text-xs font-bold text-[#8EA4C4]" aria-hidden="true">
+                              +
                             </span>
+                            <div>
+                              <div className="text-[9px] text-[#8EA4C4]">Withdrawal Amt</div>
+                              <div className="font-bold text-[#E6EEF8]">
+                                ${(u.balances.USDT ?? 0).toFixed(2)}
+                              </div>
+                            </div>
+                            <span className="text-xs font-bold text-[#10B981]" aria-hidden="true">
+                              =
+                            </span>
+                            <div>
+                              <div className="text-[9px] text-[#10B981]">Total Withdrawal</div>
+                              <div className="font-bold text-[#34D399]">
+                                ${((u.balances.USDT ?? 0) + (u.youtubeSalaryUsdt ?? 0)).toFixed(2)}
+                              </div>
+                            </div>
                           </div>
                           <div className="flex justify-between gap-2 text-[#22D3EE]">
                             <span>Daily Tasks:</span>
                             <span>
                               {u.taskState?.completedCount ?? 0}/{overview.taskConfig.dailyTaskLimit}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2 text-[#9FB3D1]">
+                            <span>Activity:</span>
+                            <span>
+                              {u.orders.length} Trades · {u.transactions.length} Transfers ·{' '}
+                              {u.subscriptions.length} Mining
                             </span>
                           </div>
                           {u.kyc && (
@@ -2067,12 +2179,13 @@ export default function AdminPanelView({
                             <div className="font-bold text-[#E6EEF8] truncate">
                               {user.displayName} · {tx.type} {tx.asset}
                             </div>
-                            <div className="text-[10px] text-[#8EA4C4] truncate">
-                              {user.email} {user.phone ? `· ${user.phone}` : ''}
+                            <div className="text-[10px] font-mono text-[#8EA4C4] truncate">
+                              UID: {user.uid} · LVL {user.level} · KYC {user.kycStatus} · {user.email}
+                              {user.phone ? ` · ${user.phone}` : ''}
                             </div>
                           </div>
                           <div className="text-right font-mono shrink-0">
-                            <div className="font-bold text-[#22D3EE]">
+                            <div className="text-xs font-bold text-[#22D3EE]">
                               {tx.assetAmount} {tx.asset}
                             </div>
                             <div
@@ -2093,19 +2206,25 @@ export default function AdminPanelView({
                         </div>
                         {tx.type === 'WITHDRAW' && (
                           <div className="p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] space-y-1 text-[10px] font-mono">
-                            <div className="grid grid-cols-3 gap-1 text-center">
+                            <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center">
                               <div>
                                 <div className="text-[#7A90B0]">From YT Salary</div>
                                 <div className="font-bold text-[#22D3EE]">
                                   ${(tx.fromSalaryUsdt ?? 0).toFixed(2)}
                                 </div>
                               </div>
+                              <span className="text-xs font-bold text-[#8EA4C4]" aria-hidden="true">
+                                +
+                              </span>
                               <div>
-                                <div className="text-[#7A90B0]">From Spot Amt</div>
+                                <div className="text-[#7A90B0]">Withdrawal Amt</div>
                                 <div className="font-bold text-[#E6EEF8]">
                                   ${(tx.fromSpotUsdt ?? 0).toFixed(2)}
                                 </div>
                               </div>
+                              <span className="text-xs font-bold text-[#10B981]" aria-hidden="true">
+                                =
+                              </span>
                               <div>
                                 <div className="text-[#10B981]">Total Withdrawal</div>
                                 <div className="font-bold text-[#34D399]">
@@ -2114,8 +2233,8 @@ export default function AdminPanelView({
                               </div>
                             </div>
                             <div className="pt-1 border-t border-[#182640] text-[#8EA4C4] text-center">
-                              Remaining Balance — YT Salary: ${(user.youtubeSalaryUsdt ?? 0).toFixed(2)} ·
-                              Spot: ${(user.balances.USDT ?? 0).toFixed(2)} · Total Withdrawable: $
+                              Balance: YT Salary ${(user.youtubeSalaryUsdt ?? 0).toFixed(2)} + Spot $
+                              {(user.balances.USDT ?? 0).toFixed(2)} = Total $
                               {((user.balances.USDT ?? 0) + (user.youtubeSalaryUsdt ?? 0)).toFixed(2)} USDT
                             </div>
                           </div>
@@ -2841,19 +2960,25 @@ export default function AdminPanelView({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 p-2.5 rounded-xl bg-[#0D1628] border border-[#10B981]/35 text-center text-[10px] font-mono">
+            <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 p-2.5 rounded-xl bg-[#0D1628] border border-[#10B981]/35 text-center text-[10px] font-mono">
               <div>
-                <div className="text-[#22D3EE]">YT Task Salary</div>
+                <div className="text-[#22D3EE]">YT Salary</div>
                 <div className="font-bold text-[#22D3EE]">
                   ${(Number(editYtSalary) || 0).toFixed(2)}
                 </div>
               </div>
+              <span className="text-xs font-bold text-[#8EA4C4]" aria-hidden="true">
+                +
+              </span>
               <div>
                 <div className="text-[#7A90B0]">Withdrawal Amt</div>
                 <div className="font-bold text-[#E6EEF8]">
                   ${(Number(editBalances.USDT) || 0).toFixed(2)}
                 </div>
               </div>
+              <span className="text-xs font-bold text-[#10B981]" aria-hidden="true">
+                =
+              </span>
               <div>
                 <div className="text-[#10B981]">Total Withdrawal</div>
                 <div className="font-bold text-[#34D399]">

@@ -298,12 +298,25 @@ export default function App() {
     amount: number,
     feeUsdt: number,
     address: string,
+    split?: {fromSpotUsdt: number; fromSalaryUsdt: number},
   ) => {
     if (!userToken) throw new Error('Sign in required.');
     const res = await apiFetch<{user: UserSession}>('/api/wallet/withdraw', {
       method: 'POST',
       token: userToken,
-      body: {asset, network, amount, feeUsdt, address},
+      body: {
+        asset,
+        network,
+        amount,
+        feeUsdt,
+        address,
+        ...(split
+          ? {
+              fromSpotUsdt: split.fromSpotUsdt,
+              fromSalaryUsdt: split.fromSalaryUsdt,
+            }
+          : {}),
+      },
     });
     setUser(res.user);
   };
