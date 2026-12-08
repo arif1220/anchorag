@@ -624,8 +624,9 @@ export default function AccountView({
                   {(user.balances.BTC ?? 0).toFixed(4)} BTC (≈ ${formatCryptoPrice(totalUsdValue)})
                 </div>
 
-                <div className="text-[11px] font-mono tabular-nums text-[#10B981]">
-                  YT SALARY: ${(user.youtubeSalaryUsdt ?? 0).toFixed(2)} USDT · COMBINED: $
+                <div className="text-[10px] font-mono tabular-nums text-[#10B981]">
+                  YT SALARY: ${(user.youtubeSalaryUsdt ?? 0).toFixed(2)} · WITHDRAWAL AMT: $
+                  {(user.balances.USDT ?? 0).toFixed(2)} · TOTAL WITHDRAWAL: $
                   {((user.balances.USDT ?? 0) + (user.youtubeSalaryUsdt ?? 0)).toFixed(2)} USDT
                 </div>
 

@@ -311,13 +311,32 @@ export default function WalletsView({
           <div className="text-xs font-mono tabular-nums text-[#7A90B0]">
             ≈ {(totalUsdValue / btcPrice).toFixed(6)} BTC
           </div>
-          {youtubeSalaryUsdt > 0 && (
-            <div className="mt-1.5 text-[11px] font-mono tabular-nums text-[#22D3EE]">
-              Spot USDT: ${(balances.USDT ?? 0).toFixed(2)} + YT Task Salary: $
-              {youtubeSalaryUsdt.toFixed(2)} = Withdrawable USDT: $
-              {((balances.USDT ?? 0) + youtubeSalaryUsdt).toFixed(2)}
+          <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center">
+            <div className="p-2 rounded-xl bg-[#0D1628] border border-[#22D3EE]/30">
+              <div className="text-[9px] text-[#22D3EE] uppercase leading-tight">
+                YT Task Salary
+              </div>
+              <div className="text-xs font-bold font-mono tabular-nums text-[#22D3EE] mt-0.5">
+                ${youtubeSalaryUsdt.toFixed(2)}
+              </div>
             </div>
-          )}
+            <div className="p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A]">
+              <div className="text-[9px] text-[#8EA4C4] uppercase leading-tight">
+                Withdrawal Amt
+              </div>
+              <div className="text-xs font-bold font-mono tabular-nums text-[#E6EEF8] mt-0.5">
+                ${(balances.USDT ?? 0).toFixed(2)}
+              </div>
+            </div>
+            <div className="p-2 rounded-xl bg-[#0D1628] border border-[#10B981]/40">
+              <div className="text-[9px] text-[#10B981] uppercase leading-tight">
+                Total Withdrawal
+              </div>
+              <div className="text-xs font-bold font-mono tabular-nums text-[#34D399] mt-0.5">
+                ${((balances.USDT ?? 0) + youtubeSalaryUsdt).toFixed(2)}
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2 pt-1">
@@ -646,10 +665,27 @@ export default function WalletsView({
                       : `${(balances[selectedAsset] ?? 0).toFixed(6)} ${selectedAsset}`}
                   </span>
                 </div>
-                {selectedAsset === 'USDT' && youtubeSalaryUsdt > 0 && (
-                  <p className="text-[10px] font-mono text-[#22D3EE]">
-                    Includes ${(balances.USDT ?? 0).toFixed(2)} Spot + ${youtubeSalaryUsdt.toFixed(2)} YouTube Task Salary
-                  </p>
+                {selectedAsset === 'USDT' && (
+                  <div className="grid grid-cols-3 gap-1.5 p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] text-center text-[10px] font-mono">
+                    <div>
+                      <div className="text-[#7A90B0]">YT Task Salary</div>
+                      <div className="font-bold text-[#22D3EE]">
+                        ${youtubeSalaryUsdt.toFixed(2)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#7A90B0]">Withdrawal Amt</div>
+                      <div className="font-bold text-[#E6EEF8]">
+                        ${(balances.USDT ?? 0).toFixed(2)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#10B981]">Total Withdrawal</div>
+                      <div className="font-bold text-[#34D399]">
+                        ${((balances.USDT ?? 0) + youtubeSalaryUsdt).toFixed(2)}
+                      </div>
+                    </div>
+                  </div>
                 )}
                 <input
                   id="withdraw-amt"
@@ -790,9 +826,10 @@ export default function WalletsView({
                     <div className="text-[11px] text-[#7A90B0]">
                       ${usdVal.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 6})}
                     </div>
-                    {asset.symbol === 'USDT' && youtubeSalaryUsdt > 0 && (
+                    {asset.symbol === 'USDT' && (
                       <div className="text-[10px] text-[#22D3EE]">
-                        +${youtubeSalaryUsdt.toFixed(2)} YT Salary
+                        YT Salary: ${youtubeSalaryUsdt.toFixed(2)} · Total Withdrawal: $
+                        {((balances.USDT ?? 0) + youtubeSalaryUsdt).toFixed(2)}
                       </div>
                     )}
                   </div>

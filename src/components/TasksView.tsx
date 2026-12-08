@@ -238,24 +238,24 @@ export default function TasksView({
       {/* Balance + YouTube Task Salary + Daily Quota Card */}
       <section className="ac-card rounded-2xl p-4 space-y-3">
         <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="p-2.5 rounded-xl bg-[#0D1628] border border-[#1E2E4A]">
-            <div className="text-[10px] text-[#7A90B0]">SPOT USDT</div>
-            <div className="text-sm font-bold font-mono tabular-nums text-[#E6EEF8]">
-              ${spotUsdt.toFixed(2)}
-            </div>
-          </div>
           <div className="p-2.5 rounded-xl bg-[#0D1628] border border-[#22D3EE]/35">
-            <div className="text-[10px] text-[#22D3EE] inline-flex items-center justify-center gap-1">
-              <Youtube className="w-3 h-3" aria-hidden="true" />
-              <span>YT SALARY</span>
+            <div className="text-[9px] text-[#22D3EE] inline-flex items-center justify-center gap-1 leading-tight">
+              <Youtube className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>YT TASK SALARY</span>
             </div>
-            <div className="text-sm font-bold font-mono tabular-nums text-[#22D3EE]">
+            <div className="text-sm font-bold font-mono tabular-nums text-[#22D3EE] mt-0.5">
               ${ytSalary.toFixed(2)}
             </div>
           </div>
+          <div className="p-2.5 rounded-xl bg-[#0D1628] border border-[#1E2E4A]">
+            <div className="text-[9px] text-[#8EA4C4] leading-tight">WITHDRAWAL AMT</div>
+            <div className="text-sm font-bold font-mono tabular-nums text-[#E6EEF8] mt-0.5">
+              ${spotUsdt.toFixed(2)}
+            </div>
+          </div>
           <div className="p-2.5 rounded-xl bg-[#0D1628] border border-[#10B981]/35">
-            <div className="text-[10px] text-[#10B981]">WITHDRAWABLE</div>
-            <div className="text-sm font-bold font-mono tabular-nums text-[#34D399]">
+            <div className="text-[9px] text-[#10B981] leading-tight">TOTAL WITHDRAWAL</div>
+            <div className="text-sm font-bold font-mono tabular-nums text-[#34D399] mt-0.5">
               ${combinedUsdt.toFixed(2)}
             </div>
           </div>

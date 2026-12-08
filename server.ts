@@ -285,6 +285,27 @@ function requireAdmin(req: express.Request, res: express.Response): boolean {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    const proto = req.get('x-forwarded-proto');
+    const isHttps = req.secure || proto === 'https';
+    const host = req.get('host') ?? '';
+    const isLocalHost =
+      host.startsWith('localhost') || host.startsWith('127.0.0.1') || host.startsWith('[::1]');
+    if (process.env.FORCE_HTTPS === 'true' && !isHttps && !isLocalHost && host) {
+      res.redirect(301, `https://${host}${req.originalUrl}`);
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (isHttps) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      res.setHeader('Content-Security-Policy', 'upgrade-insecure-requests;');
+    }
+    next();
+  });
   app.use(express.json({limit: '12mb'}));
 
   app.get('/api/health', (_req, res) => {

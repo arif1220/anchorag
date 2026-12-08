@@ -36,4 +36,5 @@ git push -u origin main
    - `NODE_ENV=production`
    - `ADMIN_PASSWORD=your-strong-admin-password`
    - `SESSION_SECRET=your-random-32-char-secret`
-4. Deploy and open your live domain. Persistent user, KYC, and referral data is stored in `.data/store.json` on the server.
+   - `FORCE_HTTPS=true` (after activating free Let's Encrypt SSL in Hostinger hPanel -> Security -> SSL)
+4. Deploy, enable **SSL** & **Force HTTPS** on your custom domain in Hostinger, and open `https://yourdomain.com`. Persistent user, KYC, and referral data is stored in `.data/store.json` on the server.

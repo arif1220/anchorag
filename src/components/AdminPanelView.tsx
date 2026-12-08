@@ -1499,9 +1499,27 @@ export default function AdminPanelView({
                               {u.displayName} (LVL {u.level}) · Tasks {u.taskState?.completedCount ?? 0}/
                               {overview.taskConfig.dailyTaskLimit}
                             </span>
-                            <span className="font-mono text-[#10B981] font-bold">
-                              YT Salary: ${(u.youtubeSalaryUsdt ?? 0).toFixed(2)}
-                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] text-center font-mono">
+                            <div>
+                              <div className="text-[9px] text-[#22D3EE]">YT Task Salary</div>
+                              <div className="font-bold text-[#22D3EE]">
+                                ${(u.youtubeSalaryUsdt ?? 0).toFixed(2)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] text-[#7A90B0]">Withdrawal Amt</div>
+                              <div className="font-bold text-[#E6EEF8]">
+                                ${(u.balances.USDT ?? 0).toFixed(2)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] text-[#10B981]">Total Withdrawal</div>
+                              <div className="font-bold text-[#34D399]">
+                                ${((u.balances.USDT ?? 0) + (u.youtubeSalaryUsdt ?? 0)).toFixed(2)}
+                              </div>
+                            </div>
                           </div>
 
                           <div className="flex items-center gap-2">
@@ -1750,9 +1768,9 @@ export default function AdminPanelView({
                           </div>
                           <div className="text-right font-mono shrink-0">
                             <div className="text-xs font-bold text-[#10B981]">
-                              ${(u.balances.USDT ?? 0).toFixed(2)}
+                              ${((u.balances.USDT ?? 0) + (u.youtubeSalaryUsdt ?? 0)).toFixed(2)}
                             </div>
-                            <div className="text-[10px] text-[#7A90B0]">USDT</div>
+                            <div className="text-[9px] text-[#7A90B0]">TOTAL WITHDRAWAL</div>
                           </div>
                         </div>
 
@@ -1784,9 +1802,19 @@ export default function AdminPanelView({
                               {u.region} · {u.language}
                             </span>
                           </div>
-                          <div className="flex justify-between gap-2 text-[#10B981]">
-                            <span>YouTube Salary:</span>
+                          <div className="flex justify-between gap-2 text-[#22D3EE]">
+                            <span>YouTube Task Salary:</span>
                             <span>${(u.youtubeSalaryUsdt ?? 0).toFixed(2)} USDT</span>
+                          </div>
+                          <div className="flex justify-between gap-2 text-[#E6EEF8]">
+                            <span>Withdrawal Amount (Spot):</span>
+                            <span>${(u.balances.USDT ?? 0).toFixed(2)} USDT</span>
+                          </div>
+                          <div className="flex justify-between gap-2 text-[#10B981] font-bold">
+                            <span>Total Withdrawal Amount:</span>
+                            <span>
+                              ${((u.balances.USDT ?? 0) + (u.youtubeSalaryUsdt ?? 0)).toFixed(2)} USDT
+                            </span>
                           </div>
                           <div className="flex justify-between gap-2 text-[#22D3EE]">
                             <span>Daily Tasks:</span>
@@ -2063,6 +2091,35 @@ export default function AdminPanelView({
                         <div className="text-[10px] font-mono text-[#7A90B0] truncate">
                           {tx.network} · {tx.reference}
                         </div>
+                        {tx.type === 'WITHDRAW' && (
+                          <div className="p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] space-y-1 text-[10px] font-mono">
+                            <div className="grid grid-cols-3 gap-1 text-center">
+                              <div>
+                                <div className="text-[#7A90B0]">From YT Salary</div>
+                                <div className="font-bold text-[#22D3EE]">
+                                  ${(tx.fromSalaryUsdt ?? 0).toFixed(2)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[#7A90B0]">From Spot Amt</div>
+                                <div className="font-bold text-[#E6EEF8]">
+                                  ${(tx.fromSpotUsdt ?? 0).toFixed(2)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[#10B981]">Total Withdrawal</div>
+                                <div className="font-bold text-[#34D399]">
+                                  ${tx.assetAmount.toFixed(2)} {tx.asset}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="pt-1 border-t border-[#182640] text-[#8EA4C4] text-center">
+                              Remaining Balance — YT Salary: ${(user.youtubeSalaryUsdt ?? 0).toFixed(2)} ·
+                              Spot: ${(user.balances.USDT ?? 0).toFixed(2)} · Total Withdrawable: $
+                              {((user.balances.USDT ?? 0) + (user.youtubeSalaryUsdt ?? 0)).toFixed(2)} USDT
+                            </div>
+                          </div>
+                        )}
                         {tx.receiptImage && isValidReceiptImageDataUrl(tx.receiptImage) && (
                           <div className="flex items-center gap-2.5 p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A]">
                             <button
@@ -2781,6 +2838,27 @@ export default function AdminPanelView({
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 p-2.5 rounded-xl bg-[#0D1628] border border-[#10B981]/35 text-center text-[10px] font-mono">
+              <div>
+                <div className="text-[#22D3EE]">YT Task Salary</div>
+                <div className="font-bold text-[#22D3EE]">
+                  ${(Number(editYtSalary) || 0).toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#7A90B0]">Withdrawal Amt</div>
+                <div className="font-bold text-[#E6EEF8]">
+                  ${(Number(editBalances.USDT) || 0).toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#10B981]">Total Withdrawal</div>
+                <div className="font-bold text-[#34D399]">
+                  ${((Number(editYtSalary) || 0) + (Number(editBalances.USDT) || 0)).toFixed(2)}
+                </div>
               </div>
             </div>
 
