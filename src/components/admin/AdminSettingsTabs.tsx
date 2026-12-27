@@ -3,6 +3,8 @@ import {useState} from 'react';
 import {AdminOverviewData, MiningPlanConfig, UserSession, SupportTicket} from '../../types/app';
 import {apiFetch} from '../../utils/apiClient';
 
+export type SettingsSubTab = 'SUPPORT' | 'PLANS' | 'NETWORKS' | 'COINS' | 'REFS' | 'ALERTS';
+
 interface AdminSettingsTabsProps {
   adminToken: string;
   overview: AdminOverviewData;
@@ -16,9 +18,8 @@ interface AdminSettingsTabsProps {
   setSupEmail: (v: string) => void;
   supNote: string;
   setSupNote: (v: string) => void;
+  activeSection?: SettingsSubTab;
 }
-
-type SettingsSubTab = 'SUPPORT' | 'PLANS' | 'NETWORKS' | 'COINS' | 'REFS' | 'ALERTS';
 
 export default function AdminSettingsTabs({
   adminToken,
@@ -33,8 +34,10 @@ export default function AdminSettingsTabs({
   setSupEmail,
   supNote,
   setSupNote,
+  activeSection,
 }: AdminSettingsTabsProps) {
-  const [sub, setSub] = useState<SettingsSubTab>('SUPPORT');
+  const [internalSub, setInternalSub] = useState<SettingsSubTab>('SUPPORT');
+  const sub = activeSection ?? internalSub;
 
   // Plans
   const [planTitle, setPlanTitle] = useState('');
@@ -282,22 +285,24 @@ export default function AdminSettingsTabs({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5 border-b border-[#1E2E4A] pb-3">
-        {subTabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setSub(t.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              sub === t.id
-                ? 'bg-[#22D3EE] text-[#04101D]'
-                : 'bg-[#0D1628] border border-[#1E2E4A] text-[#8EA4C4] hover:text-[#E6EEF8]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {!activeSection && (
+        <div className="flex flex-wrap gap-1.5 border-b border-[#1E2E4A] pb-3">
+          {subTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setInternalSub(t.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                sub === t.id
+                  ? 'bg-[#22D3EE] text-[#04101D]'
+                  : 'bg-[#0D1628] border border-[#1E2E4A] text-[#8EA4C4] hover:text-[#E6EEF8]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {sub === 'SUPPORT' && (
         <form onSubmit={handleSaveSupport} className="ac-card rounded-2xl p-5 max-w-2xl space-y-3">

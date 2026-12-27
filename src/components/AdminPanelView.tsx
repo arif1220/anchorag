@@ -1,22 +1,30 @@
 import {
+  ArrowDownLeft,
   ArrowLeft,
-  ArrowLeftRight,
-  Award,
-  CheckCircle2,
+  ArrowUpRight,
+  Bell,
+  Coins,
+  Cpu,
+  Gift,
   Download,
   Eye,
   LayoutDashboard,
+  ListChecks,
   Lock,
+  MessageCircle,
+  Network,
   Plus,
   RefreshCw,
   Search,
-  Settings,
   ShieldCheck,
   TrendingUp,
   Upload,
   Users,
   X,
   XCircle,
+  Youtube,
+  Award,
+  CheckCircle2,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -29,7 +37,7 @@ import {
 } from '../types/app';
 import {ApiError, apiFetch} from '../utils/apiClient';
 import {ALLOWED_PROFIT_TIERS, ReviewSiteConfig, TaskLevelRule} from '../utils/taskRules';
-import AdminSettingsTabs from './admin/AdminSettingsTabs';
+import AdminSettingsTabs, {SettingsSubTab} from './admin/AdminSettingsTabs';
 
 interface AdminPanelViewProps {
   adminToken: string | null;
@@ -39,17 +47,40 @@ interface AdminPanelViewProps {
   onBack: () => void;
 }
 
-type AdminSection = 'OVERVIEW' | 'USERS' | 'TRANSFERS' | 'KYC' | 'TASKS' | 'TRADES' | 'SETTINGS';
+type AdminSection =
+  | 'OVERVIEW'
+  | 'USERS'
+  | 'KYC'
+  | 'DEPOSITS'
+  | 'WITHDRAWALS'
+  | 'TRADES'
+  | 'PAID_TASKS'
+  | 'YT_SALARY'
+  | 'TASK_RULES'
+  | 'SUPPORT'
+  | 'NETWORKS'
+  | 'COINS'
+  | 'PLANS'
+  | 'REFS'
+  | 'ALERTS';
 
 const LS_ADMIN_TAB = 'ac_admin_tab_v1';
 const VALID_SECTIONS: AdminSection[] = [
   'OVERVIEW',
   'USERS',
-  'TRANSFERS',
   'KYC',
-  'TASKS',
+  'DEPOSITS',
+  'WITHDRAWALS',
   'TRADES',
-  'SETTINGS',
+  'PAID_TASKS',
+  'YT_SALARY',
+  'TASK_RULES',
+  'SUPPORT',
+  'NETWORKS',
+  'COINS',
+  'PLANS',
+  'REFS',
+  'ALERTS',
 ];
 
 const ALL_COINS = [
@@ -794,8 +825,29 @@ export default function AdminPanelView({
     [users],
   );
 
-  const visibleTransfers = useMemo(
-    () => (txFilter === 'ALL' ? allTransfers : allTransfers.filter((i) => i.tx.status === txFilter)),
+  const pendingDeposits = useMemo(
+    () => allTransfers.filter((i) => i.tx.type === 'DEPOSIT' && i.tx.status === 'PENDING'),
+    [allTransfers],
+  );
+
+  const pendingWithdrawals = useMemo(
+    () => allTransfers.filter((i) => i.tx.type === 'WITHDRAW' && i.tx.status === 'PENDING'),
+    [allTransfers],
+  );
+
+  const visibleDeposits = useMemo(
+    () =>
+      allTransfers.filter(
+        (i) => i.tx.type === 'DEPOSIT' && (txFilter === 'ALL' || i.tx.status === txFilter),
+      ),
+    [allTransfers, txFilter],
+  );
+
+  const visibleWithdrawals = useMemo(
+    () =>
+      allTransfers.filter(
+        (i) => i.tx.type === 'WITHDRAW' && (txFilter === 'ALL' || i.tx.status === txFilter),
+      ),
     [allTransfers, txFilter],
   );
 
@@ -803,6 +855,16 @@ export default function AdminPanelView({
     () => allTransfers.filter((i) => i.tx.status === 'PENDING'),
     [allTransfers],
   );
+
+  const settingsSectionMap: Partial<Record<AdminSection, SettingsSubTab>> = {
+    SUPPORT: 'SUPPORT',
+    NETWORKS: 'NETWORKS',
+    COINS: 'COINS',
+    PLANS: 'PLANS',
+    REFS: 'REFS',
+    ALERTS: 'ALERTS',
+  };
+  const activeSettingsTab = settingsSectionMap[section];
 
   const kycUsers = useMemo(
     () =>
@@ -900,35 +962,77 @@ export default function AdminPanelView({
     );
   }
 
-  const navItems: Array<{
+  type NavItem = {
     id: AdminSection;
     label: string;
     icon: typeof LayoutDashboard;
     badge?: number;
-  }> = [
-    {id: 'OVERVIEW', label: 'Overview', icon: LayoutDashboard},
-    {id: 'USERS', label: 'Users', icon: Users, badge: overview?.stats.totalUsers},
+    urgent?: boolean;
+  };
+
+  const navGroups: Array<{heading: string; items: NavItem[]}> = [
     {
-      id: 'TRANSFERS',
-      label: 'Transfers',
-      icon: ArrowLeftRight,
-      badge: overview?.stats.pendingTransfersCount || undefined,
+      heading: 'Main',
+      items: [
+        {id: 'OVERVIEW', label: 'Overview', icon: LayoutDashboard},
+        {id: 'USERS', label: 'Users', icon: Users, badge: overview?.stats.totalUsers},
+        {
+          id: 'KYC',
+          label: 'KYC Queue',
+          icon: ShieldCheck,
+          badge: overview?.stats.pendingKycCount || undefined,
+          urgent: true,
+        },
+      ],
     },
     {
-      id: 'KYC',
-      label: 'KYC Queue',
-      icon: ShieldCheck,
-      badge: overview?.stats.pendingKycCount || undefined,
+      heading: 'Money & Orders',
+      items: [
+        {
+          id: 'DEPOSITS',
+          label: 'Deposits',
+          icon: ArrowDownLeft,
+          badge: pendingDeposits.length || undefined,
+          urgent: true,
+        },
+        {
+          id: 'WITHDRAWALS',
+          label: 'Withdrawals',
+          icon: ArrowUpRight,
+          badge: pendingWithdrawals.length || undefined,
+          urgent: true,
+        },
+        {id: 'TRADES', label: 'Trades', icon: TrendingUp},
+      ],
     },
     {
-      id: 'TASKS',
-      label: 'Tasks & YT',
-      icon: Award,
-      badge: overview?.stats.pendingPaidTasksCount || undefined,
+      heading: 'Tasks & Rewards',
+      items: [
+        {
+          id: 'PAID_TASKS',
+          label: 'Paid Tasks',
+          icon: Award,
+          badge: overview?.stats.pendingPaidTasksCount || undefined,
+          urgent: true,
+        },
+        {id: 'YT_SALARY', label: 'YT Salary', icon: Youtube},
+        {id: 'TASK_RULES', label: 'Task Rules', icon: ListChecks},
+      ],
     },
-    {id: 'TRADES', label: 'Trades', icon: TrendingUp},
-    {id: 'SETTINGS', label: 'Settings', icon: Settings},
+    {
+      heading: 'Platform Controls',
+      items: [
+        {id: 'SUPPORT', label: 'Telegram Support', icon: MessageCircle},
+        {id: 'NETWORKS', label: 'Networks', icon: Network},
+        {id: 'COINS', label: 'Coins', icon: Coins, badge: overview?.coinConfigs.length || undefined},
+        {id: 'PLANS', label: 'Mining Plans', icon: Cpu, badge: overview?.miningPlans.length || undefined},
+        {id: 'REFS', label: 'Referrals', icon: Gift, badge: overview?.referralCodes.length || undefined},
+        {id: 'ALERTS', label: 'Alerts & Tickets', icon: Bell},
+      ],
+    },
   ];
+
+  const navItems: NavItem[] = navGroups.flatMap((g) => g.items);
 
   const renderTransferCard = ({user, tx}: {user: UserSession; tx: WalletTransaction}) => {
     const isWithdraw = tx.type === 'WITHDRAW';
@@ -1061,39 +1165,46 @@ export default function AdminPanelView({
           <div className="text-[11px] text-[#7A90B0]">Fast Control Dashboard</div>
         </div>
 
-        <nav className="flex flex-col gap-1 flex-1" aria-label="Admin sections">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#22D3EE]/15 text-[#22D3EE] border border-[#22D3EE]/35'
-                    : 'text-[#8EA4C4] hover:bg-[#131F35] hover:text-[#E6EEF8] border border-transparent'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <Icon className="w-4 h-4" />
-                  <span>{item.label}</span>
-                </span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums ${
-                      item.id === 'TRANSFERS' || item.id === 'KYC' || item.id === 'TASKS'
-                        ? 'bg-[#F59E0B]/20 text-[#FBBF24]'
-                        : 'bg-[#162238] text-[#9FB3D1]'
+        <nav className="flex flex-col gap-4 flex-1 overflow-y-auto pr-0.5" aria-label="Admin sections">
+          {navGroups.map((group) => (
+            <div key={group.heading} className="space-y-1">
+              <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-[#5A7194]">
+                {group.heading}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#22D3EE]/15 text-[#22D3EE] border border-[#22D3EE]/35'
+                        : 'text-[#8EA4C4] hover:bg-[#131F35] hover:text-[#E6EEF8] border border-transparent'
                     }`}
                   >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                    <span className="inline-flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums shrink-0 ${
+                          item.urgent
+                            ? 'bg-[#F59E0B]/20 text-[#FBBF24]'
+                            : 'bg-[#162238] text-[#9FB3D1]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="space-y-2 pt-3 border-t border-[#182640]">
@@ -1240,7 +1351,7 @@ export default function AdminPanelView({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSection('TRANSFERS')}
+                      onClick={() => setSection('DEPOSITS')}
                       className="ac-card rounded-2xl p-4 space-y-1 text-left hover:border-[#F59E0B]/50 transition-colors cursor-pointer"
                     >
                       <div className="text-[11px] font-semibold text-[#8EA4C4]">Pending Transfers</div>
@@ -1663,8 +1774,8 @@ export default function AdminPanelView({
                 </div>
               )}
 
-              {/* 3. TRANSFERS */}
-              {section === 'TRANSFERS' && (
+              {/* 3. DEPOSITS */}
+              {section === 'DEPOSITS' && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap gap-1.5">
                     {(['PENDING', 'ALL', 'COMPLETED', 'REJECTED'] as const).map((f) => (
@@ -1682,13 +1793,44 @@ export default function AdminPanelView({
                       </button>
                     ))}
                   </div>
-                  {visibleTransfers.length === 0 ? (
+                  {visibleDeposits.length === 0 ? (
                     <div className="ac-card rounded-2xl p-10 text-center text-xs text-[#7A90B0]">
-                      No transfers in this filter.
+                      No deposits in this filter.
                     </div>
                   ) : (
                     <div className="grid xl:grid-cols-2 gap-3">
-                      {visibleTransfers.map(renderTransferCard)}
+                      {visibleDeposits.map(renderTransferCard)}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 4. WITHDRAWALS */}
+              {section === 'WITHDRAWALS' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['PENDING', 'ALL', 'COMPLETED', 'REJECTED'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setTxFilter(f)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                          txFilter === f
+                            ? 'bg-[#22D3EE] text-[#04101D]'
+                            : 'bg-[#0D1628] border border-[#1E2E4A] text-[#8EA4C4]'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  {visibleWithdrawals.length === 0 ? (
+                    <div className="ac-card rounded-2xl p-10 text-center text-xs text-[#7A90B0]">
+                      No withdrawals in this filter.
+                    </div>
+                  ) : (
+                    <div className="grid xl:grid-cols-2 gap-3">
+                      {visibleWithdrawals.map(renderTransferCard)}
                     </div>
                   )}
                 </div>
@@ -1799,293 +1941,294 @@ export default function AdminPanelView({
                 </div>
               )}
 
-              {/* 5. TASKS & YT SALARY */}
-              {section === 'TASKS' && (
-                <div className="space-y-5">
-                  {/* Pending Paid Tasks */}
-                  <section className="space-y-2.5">
-                    <h2 className="text-sm font-bold text-[#E6EEF8]">
-                      Pending Paid Deposit Tasks ({pendingPaidTasks.length})
-                    </h2>
-                    {pendingPaidTasks.length === 0 ? (
-                      <div className="ac-card rounded-2xl p-6 text-center text-xs text-[#7A90B0]">
-                        No pending paid tasks waiting for review.
-                      </div>
-                    ) : (
-                      <div className="grid xl:grid-cols-2 gap-3">
-                        {pendingPaidTasks.map((u) => {
-                          const pt = u.taskState.pendingPaidTask!;
-                          const selPct = paidApprovePct[u.id] ?? pt.profitPct;
-                          return (
-                            <div key={u.id} className="ac-card rounded-2xl p-4 space-y-3 text-xs">
-                              <div className="flex justify-between gap-2">
-                                <div>
-                                  <div className="font-bold text-sm text-[#E6EEF8]">
-                                    {u.displayName} · Task #{pt.taskNumber}
-                                  </div>
-                                  <div className="text-[11px] text-[#8EA4C4]">
-                                    {u.email} · {pt.network} · Deposit ${formatMoney(pt.depositUsdt)}
-                                  </div>
-                                </div>
-                                <select
-                                  value={selPct}
-                                  onChange={(e) =>
-                                    setPaidApprovePct((p) => ({...p, [u.id]: Number(e.target.value)}))
-                                  }
-                                  className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#22D3EE]"
-                                >
-                                  {ALLOWED_PROFIT_TIERS.map((tier) => (
-                                    <option key={tier} value={tier}>
-                                      {tier}% profit
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => openPaidTaskModal(u)}
-                                  className="px-3 py-1.5 rounded-lg bg-[#22D3EE]/12 text-[#22D3EE] font-bold inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                  <span>View Proof</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handlePaidTaskDecision(u.id, 'APPROVED', selPct)}
-                                  className="px-3 py-1.5 rounded-lg bg-[#10B981] text-[#04101D] font-bold cursor-pointer"
-                                >
-                                  Approve (+{selPct}%)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handlePaidTaskDecision(u.id, 'REJECTED')}
-                                  className="px-3 py-1.5 rounded-lg bg-[#F43F5E]/15 text-[#FB7185] font-bold cursor-pointer"
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Per-User YT Salary & Overrides */}
-                  <section className="space-y-2.5">
-                    <h2 className="text-sm font-bold text-[#E6EEF8]">
-                      Per-User YouTube Task Salary &amp; Paid Task Rules
-                    </h2>
+              {/* 5A. PAID TASKS */}
+              {section === 'PAID_TASKS' && (
+                <section className="space-y-3">
+                  <h2 className="text-sm font-bold text-[#E6EEF8]">
+                    Pending Paid Deposit Tasks ({pendingPaidTasks.length})
+                  </h2>
+                  {pendingPaidTasks.length === 0 ? (
+                    <div className="ac-card rounded-2xl p-10 text-center text-xs text-[#7A90B0]">
+                      No pending paid tasks waiting for review.
+                    </div>
+                  ) : (
                     <div className="grid xl:grid-cols-2 gap-3">
-                      {users.map((u) => {
-                        const salDraft = salaryDrafts[u.id] ?? String(u.youtubeSalaryUsdt ?? 0);
-                        const salNum = Number(salDraft) || 0;
-                        const spotUsdt = u.balances.USDT ?? 0;
+                      {pendingPaidTasks.map((u) => {
+                        const pt = u.taskState.pendingPaidTask!;
+                        const selPct = paidApprovePct[u.id] ?? pt.profitPct;
                         return (
-                          <div key={`sal-${u.id}`} className="ac-card rounded-2xl p-4 space-y-2.5 text-xs">
+                          <div key={u.id} className="ac-card rounded-2xl p-4 space-y-3 text-xs">
                             <div className="flex justify-between gap-2">
                               <div>
-                                <div className="font-bold text-[#E6EEF8]">
-                                  {u.displayName} (LVL {u.level})
+                                <div className="font-bold text-sm text-[#E6EEF8]">
+                                  {u.displayName} · Task #{pt.taskNumber}
                                 </div>
-                                <div className="text-[11px] text-[#7A90B0]">{u.email}</div>
+                                <div className="text-[11px] text-[#8EA4C4]">
+                                  {u.email} · {pt.network} · Deposit ${formatMoney(pt.depositUsdt)}
+                                </div>
                               </div>
-                              <div className="text-right font-mono tabular-nums text-[11px]">
-                                <span className="text-[#FBBF24]">${formatMoney(salNum)}</span> +{' '}
-                                <span className="text-[#22D3EE]">${formatMoney(spotUsdt)}</span> ={' '}
-                                <span className="text-[#34D399] font-bold">
-                                  ${formatMoney(salNum + spotUsdt)}
-                                </span>
-                              </div>
+                              <select
+                                value={selPct}
+                                onChange={(e) =>
+                                  setPaidApprovePct((p) => ({...p, [u.id]: Number(e.target.value)}))
+                                }
+                                className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#22D3EE]"
+                              >
+                                {ALLOWED_PROFIT_TIERS.map((tier) => (
+                                  <option key={tier} value={tier}>
+                                    {tier}% profit
+                                  </option>
+                                ))}
+                              </select>
                             </div>
-                            <div className="grid grid-cols-3 gap-2">
-                              <label className="space-y-1">
-                                <span className="text-[10px] text-[#8EA4C4]">YT Salary ($)</span>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={salDraft}
-                                  onChange={(e) =>
-                                    setSalaryDrafts((p) => ({...p, [u.id]: e.target.value}))
-                                  }
-                                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
-                                />
-                              </label>
-                              <label className="space-y-1">
-                                <span className="text-[10px] text-[#8EA4C4]">Paid Amt (opt)</span>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  placeholder="By LVL"
-                                  value={paidAmtDrafts[u.id] ?? (u.customPaidAmountUsdt ? String(u.customPaidAmountUsdt) : '')}
-                                  onChange={(e) =>
-                                    setPaidAmtDrafts((p) => ({...p, [u.id]: e.target.value}))
-                                  }
-                                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
-                                />
-                              </label>
-                              <label className="space-y-1">
-                                <span className="text-[10px] text-[#8EA4C4]">Profit % (opt)</span>
-                                <select
-                                  value={paidPctDrafts[u.id] ?? (u.customPaidProfitPct ? String(u.customPaidProfitPct) : '')}
-                                  onChange={(e) =>
-                                    setPaidPctDrafts((p) => ({...p, [u.id]: e.target.value}))
-                                  }
-                                  className="w-full px-2 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
-                                >
-                                  <option value="">By LVL</option>
-                                  {ALLOWED_PROFIT_TIERS.map((tier) => (
-                                    <option key={tier} value={String(tier)}>
-                                      {tier}%
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openPaidTaskModal(u)}
+                                className="px-3 py-1.5 rounded-lg bg-[#22D3EE]/12 text-[#22D3EE] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>View Proof</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePaidTaskDecision(u.id, 'APPROVED', selPct)}
+                                className="px-3 py-1.5 rounded-lg bg-[#10B981] text-[#04101D] font-bold cursor-pointer"
+                              >
+                                Approve (+{selPct}%)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePaidTaskDecision(u.id, 'REJECTED')}
+                                className="px-3 py-1.5 rounded-lg bg-[#F43F5E]/15 text-[#FB7185] font-bold cursor-pointer"
+                              >
+                                Reject
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleSaveUserSalary(u)}
-                              className="px-3.5 py-1.5 rounded-lg bg-[#22D3EE] text-[#04101D] font-bold cursor-pointer"
-                            >
-                              Save Salary &amp; Task Rule
-                            </button>
                           </div>
                         );
                       })}
                     </div>
+                  )}
+                </section>
+              )}
+
+              {/* 5B. YT SALARY */}
+              {section === 'YT_SALARY' && (
+                <section className="space-y-3">
+                  <h2 className="text-sm font-bold text-[#E6EEF8]">
+                    Per-User YouTube Task Salary &amp; Paid Task Rules
+                  </h2>
+                  <div className="grid xl:grid-cols-2 gap-3">
+                    {users.map((u) => {
+                      const salDraft = salaryDrafts[u.id] ?? String(u.youtubeSalaryUsdt ?? 0);
+                      const salNum = Number(salDraft) || 0;
+                      const spotUsdt = u.balances.USDT ?? 0;
+                      return (
+                        <div key={`sal-${u.id}`} className="ac-card rounded-2xl p-4 space-y-2.5 text-xs">
+                          <div className="flex justify-between gap-2">
+                            <div>
+                              <div className="font-bold text-[#E6EEF8]">
+                                {u.displayName} (LVL {u.level})
+                              </div>
+                              <div className="text-[11px] text-[#7A90B0]">{u.email}</div>
+                            </div>
+                            <div className="text-right font-mono tabular-nums text-[11px]">
+                              <span className="text-[#FBBF24]">${formatMoney(salNum)}</span> +{' '}
+                              <span className="text-[#22D3EE]">${formatMoney(spotUsdt)}</span> ={' '}
+                              <span className="text-[#34D399] font-bold">
+                                ${formatMoney(salNum + spotUsdt)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <label className="space-y-1">
+                              <span className="text-[10px] text-[#8EA4C4]">YT Salary ($)</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={salDraft}
+                                onChange={(e) =>
+                                  setSalaryDrafts((p) => ({...p, [u.id]: e.target.value}))
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
+                              />
+                            </label>
+                            <label className="space-y-1">
+                              <span className="text-[10px] text-[#8EA4C4]">Paid Amt (opt)</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                placeholder="By LVL"
+                                value={paidAmtDrafts[u.id] ?? (u.customPaidAmountUsdt ? String(u.customPaidAmountUsdt) : '')}
+                                onChange={(e) =>
+                                  setPaidAmtDrafts((p) => ({...p, [u.id]: e.target.value}))
+                                }
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
+                              />
+                            </label>
+                            <label className="space-y-1">
+                              <span className="text-[10px] text-[#8EA4C4]">Profit % (opt)</span>
+                              <select
+                                value={paidPctDrafts[u.id] ?? (u.customPaidProfitPct ? String(u.customPaidProfitPct) : '')}
+                                onChange={(e) =>
+                                  setPaidPctDrafts((p) => ({...p, [u.id]: e.target.value}))
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
+                              >
+                                <option value="">By LVL</option>
+                                {ALLOWED_PROFIT_TIERS.map((tier) => (
+                                  <option key={tier} value={String(tier)}>
+                                    {tier}%
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveUserSalary(u)}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#22D3EE] text-[#04101D] font-bold cursor-pointer"
+                          >
+                            Save Salary &amp; Task Rule
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* 5C. TASK RULES & SITES */}
+              {section === 'TASK_RULES' && (
+                <div className="grid lg:grid-cols-2 gap-4 items-start">
+                  <section className="ac-card rounded-2xl p-4 space-y-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-[#E6EEF8]">Daily Limit &amp; Level Rules</h3>
+                      <input
+                        type="number"
+                        min={4}
+                        max={100}
+                        value={dailyLimitDraft}
+                        onChange={(e) => setDailyLimitDraft(e.target.value)}
+                        className="w-20 px-2.5 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-right text-[#22D3EE]"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      {levelRulesDraft.map((rule, idx) => (
+                        <div key={rule.level} className="grid grid-cols-4 gap-2 items-center">
+                          <span className="font-mono font-bold text-[#C6D5EA]">LVL {rule.level}</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            value={rule.reviewRewardUsdt}
+                            onChange={(e) =>
+                              setLevelRulesDraft((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? {...r, reviewRewardUsdt: Number(e.target.value)} : r,
+                                ),
+                              )
+                            }
+                            aria-label={`Level ${rule.level} review reward`}
+                            className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
+                          />
+                          <input
+                            type="number"
+                            step="1"
+                            value={rule.paidDepositUsdt}
+                            onChange={(e) =>
+                              setLevelRulesDraft((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? {...r, paidDepositUsdt: Number(e.target.value)} : r,
+                                ),
+                              )
+                            }
+                            aria-label={`Level ${rule.level} paid deposit`}
+                            className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
+                          />
+                          <select
+                            value={rule.profitPct}
+                            onChange={(e) =>
+                              setLevelRulesDraft((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx
+                                    ? {...r, profitPct: Number(e.target.value) as TaskLevelRule['profitPct']}
+                                    : r,
+                                ),
+                              )
+                            }
+                            className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#22D3EE]"
+                          >
+                            {ALLOWED_PROFIT_TIERS.map((tier) => (
+                              <option key={tier} value={tier}>
+                                {tier}%
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveTaskConfig}
+                      className="w-full py-2 rounded-xl bg-[#22D3EE] text-[#04101D] font-bold cursor-pointer"
+                    >
+                      Save All Task Rules &amp; Sites
+                    </button>
                   </section>
 
-                  {/* Daily Limit + Level Rules + Review Sites */}
-                  <div className="grid lg:grid-cols-2 gap-4 items-start">
-                    <section className="ac-card rounded-2xl p-4 space-y-3 text-xs">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-[#E6EEF8]">Daily Limit &amp; Level Rules</h3>
-                        <input
-                          type="number"
-                          min={4}
-                          max={100}
-                          value={dailyLimitDraft}
-                          onChange={(e) => setDailyLimitDraft(e.target.value)}
-                          className="w-20 px-2.5 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-right text-[#22D3EE]"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        {levelRulesDraft.map((rule, idx) => (
-                          <div key={rule.level} className="grid grid-cols-4 gap-2 items-center">
-                            <span className="font-mono font-bold text-[#C6D5EA]">LVL {rule.level}</span>
-                            <input
-                              type="number"
-                              step="0.1"
-                              value={rule.reviewRewardUsdt}
-                              onChange={(e) =>
-                                setLevelRulesDraft((prev) =>
-                                  prev.map((r, i) =>
-                                    i === idx ? {...r, reviewRewardUsdt: Number(e.target.value)} : r,
-                                  ),
-                                )
-                              }
-                              aria-label={`Level ${rule.level} review reward`}
-                              className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
-                            />
-                            <input
-                              type="number"
-                              step="1"
-                              value={rule.paidDepositUsdt}
-                              onChange={(e) =>
-                                setLevelRulesDraft((prev) =>
-                                  prev.map((r, i) =>
-                                    i === idx ? {...r, paidDepositUsdt: Number(e.target.value)} : r,
-                                  ),
-                                )
-                              }
-                              aria-label={`Level ${rule.level} paid deposit`}
-                              className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]"
-                            />
-                            <select
-                              value={rule.profitPct}
-                              onChange={(e) =>
-                                setLevelRulesDraft((prev) =>
-                                  prev.map((r, i) =>
-                                    i === idx
-                                      ? {...r, profitPct: Number(e.target.value) as TaskLevelRule['profitPct']}
-                                      : r,
-                                  ),
-                                )
-                              }
-                              className="px-2 py-1 rounded-lg bg-[#0D1628] border border-[#22324F] font-mono text-[#22D3EE]"
-                            >
-                              {ALLOWED_PROFIT_TIERS.map((tier) => (
-                                <option key={tier} value={tier}>
-                                  {tier}%
-                                </option>
-                              ))}
-                            </select>
+                  <section className="ac-card rounded-2xl p-4 space-y-3 text-xs">
+                    <h3 className="text-sm font-bold text-[#E6EEF8]">
+                      Website Review Sites ({sitesDraft.length})
+                    </h3>
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {sitesDraft.map((s) => (
+                        <div
+                          key={s.id}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0D1628] border border-[#1E2E4A]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#E6EEF8] truncate">{s.name}</div>
+                            <div className="text-[10px] text-[#7A90B0] truncate">{s.url}</div>
                           </div>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleSaveTaskConfig}
-                        className="w-full py-2 rounded-xl bg-[#22D3EE] text-[#04101D] font-bold cursor-pointer"
-                      >
-                        Save All Task Rules &amp; Sites
-                      </button>
-                    </section>
-
-                    <section className="ac-card rounded-2xl p-4 space-y-3 text-xs">
-                      <h3 className="text-sm font-bold text-[#E6EEF8]">
-                        Website Review Sites ({sitesDraft.length})
-                      </h3>
-                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                        {sitesDraft.map((s) => (
-                          <div
-                            key={s.id}
-                            className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0D1628] border border-[#1E2E4A]"
+                          <button
+                            type="button"
+                            onClick={() => setSitesDraft((p) => p.filter((x) => x.id !== s.id))}
+                            className="px-2 py-1 rounded bg-[#F43F5E]/15 text-[#FB7185] text-[10px] font-bold cursor-pointer shrink-0"
                           >
-                            <div className="min-w-0">
-                              <div className="font-bold text-[#E6EEF8] truncate">{s.name}</div>
-                              <div className="text-[10px] text-[#7A90B0] truncate">{s.url}</div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setSitesDraft((p) => p.filter((x) => x.id !== s.id))}
-                              className="px-2 py-1 rounded bg-[#F43F5E]/15 text-[#FB7185] text-[10px] font-bold cursor-pointer shrink-0"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          placeholder="Site Name"
-                          value={newSiteName}
-                          onChange={(e) => setNewSiteName(e.target.value)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]"
-                        />
-                        <input
-                          placeholder="Category"
-                          value={newSiteCat}
-                          onChange={(e) => setNewSiteCat(e.target.value)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]"
-                        />
-                      </div>
+                            Delete
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
                       <input
-                        placeholder="https://..."
-                        value={newSiteUrl}
-                        onChange={(e) => setNewSiteUrl(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]"
+                        placeholder="Site Name"
+                        value={newSiteName}
+                        onChange={(e) => setNewSiteName(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]"
                       />
-                      <button
-                        type="button"
-                        onClick={handleAddSite}
-                        className="w-full py-1.5 rounded-lg bg-[#162238] border border-[#22324F] text-[#22D3EE] font-bold cursor-pointer"
-                      >
-                        + Add Review Site (then Save)
-                      </button>
-                    </section>
-                  </div>
+                      <input
+                        placeholder="Category"
+                        value={newSiteCat}
+                        onChange={(e) => setNewSiteCat(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]"
+                      />
+                    </div>
+                    <input
+                      placeholder="https://..."
+                      value={newSiteUrl}
+                      onChange={(e) => setNewSiteUrl(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddSite}
+                      className="w-full py-1.5 rounded-lg bg-[#162238] border border-[#22324F] text-[#22D3EE] font-bold cursor-pointer"
+                    >
+                      + Add Review Site (then Save)
+                    </button>
+                  </section>
                 </div>
               )}
 
@@ -2186,8 +2329,8 @@ export default function AdminPanelView({
                 </div>
               )}
 
-              {/* 7. SETTINGS */}
-              {section === 'SETTINGS' && (
+              {/* 7. PLATFORM CONTROLS (INDIVIDUAL SIDEBAR SECTIONS) */}
+              {activeSettingsTab && (
                 <AdminSettingsTabs
                   adminToken={adminToken}
                   overview={overview}
@@ -2201,6 +2344,7 @@ export default function AdminPanelView({
                   setSupEmail={setSupEmail}
                   supNote={supNote}
                   setSupNote={setSupNote}
+                  activeSection={activeSettingsTab}
                 />
               )}
             </>
