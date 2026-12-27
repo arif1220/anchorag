@@ -1,9 +1,7 @@
 import {
   ArrowLeft,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   ExternalLink,
   Image as ImageIcon,
   ListChecks,
@@ -14,7 +12,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import {useMemo, useState} from 'react';
-import {DepositNetworkConfig, UserSession} from '../types/app';
+import {DepositNetworkConfig, SupportConfig, UserSession} from '../types/app';
 import {readAndOptimizeImageFile} from '../utils/imageUpload';
 import {
   calculatePaidTaskPayout,
@@ -24,11 +22,14 @@ import {
   TaskSystemConfig,
 } from '../utils/taskRules';
 import {isValidReceiptImageDataUrl} from '../utils/tradingMath';
+import CustomerSupportCard from './CustomerSupportCard';
 
 interface TasksViewProps {
   user: UserSession | null;
   taskConfig: TaskSystemConfig;
   depositNetworks: DepositNetworkConfig[];
+  supportConfig: SupportConfig;
+  onOpenSupport: () => void;
   onBackHome: () => void;
   onGoWallets: () => void;
   onNeedSignIn: () => void;
@@ -48,6 +49,8 @@ export default function TasksView({
   user,
   taskConfig,
   depositNetworks,
+  supportConfig,
+  onOpenSupport,
   onBackHome,
   onGoWallets,
   onNeedSignIn,
@@ -59,7 +62,6 @@ export default function TasksView({
   const [networkId, setNetworkId] = useState(depositNetworks[0]?.id ?? 'TRC20');
   const [receiptImage, setReceiptImage] = useState('');
   const [receiptName, setReceiptName] = useState('');
-  const [copiedAddr, setCopiedAddr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{type: 'error' | 'success'; text: string} | null>(null);
 
@@ -118,17 +120,6 @@ export default function TasksView({
   const ytSalary = user.youtubeSalaryUsdt ?? 0;
   const combinedUsdt = Number((spotUsdt + ytSalary).toFixed(2));
   const progressPct = Math.min(100, Math.round((completedCount / dailyLimit) * 100));
-
-  const handleCopyAddress = async () => {
-    if (!activeNetwork) return;
-    try {
-      await navigator.clipboard.writeText(activeNetwork.address);
-    } catch {
-      // Ignore clipboard error
-    }
-    setCopiedAddr(true);
-    setTimeout(() => setCopiedAddr(false), 1600);
-  };
 
   const handlePaidFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -430,27 +421,12 @@ export default function TasksView({
             ))}
           </div>
 
-          {activeNetwork && (
-            <div className="p-3 rounded-xl bg-[#0D1628] border border-[#1E2E4A] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] text-[#7A90B0]">
-                  Send ${paidPayout.principalUsdt.toFixed(2)} USDT ({activeNetwork.label})
-                </div>
-                <div className="text-xs font-mono text-[#E6EEF8] truncate">
-                  {activeNetwork.address}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyAddress}
-                aria-label="Copy task deposit address"
-                className="px-2.5 py-1.5 rounded-lg bg-[#162238] text-[#22D3EE] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-              >
-                {copiedAddr ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedAddr ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-          )}
+          <CustomerSupportCard
+            supportConfig={supportConfig}
+            title={`Contact Support for $${paidPayout.principalUsdt.toFixed(2)} Deposit`}
+            description={`Please contact Customer Support on Telegram to complete your ${activeNetwork?.label ?? networkId} deposit for Paid Task #${nextTaskNum}, then upload your payment screenshot below.`}
+            onOpenSupport={onOpenSupport}
+          />
 
           <div className="space-y-1.5">
             <label

@@ -229,8 +229,10 @@ export default function SpaceBackdrop3D() {
       stars.rotation.z = elapsed * 0.01;
     }
 
+    let isHidden = typeof document !== 'undefined' && document.hidden;
+
     function tick() {
-      if (disposed) return;
+      if (disposed || isHidden) return;
       const now = performance.now();
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
@@ -248,6 +250,18 @@ export default function SpaceBackdrop3D() {
       }
     }
 
+    function handleVisibility() {
+      isHidden = document.hidden;
+      if (isHidden) {
+        cancelAnimationFrame(rafId);
+        clearTimeout(timerId);
+      } else if (!disposed) {
+        lastTime = performance.now();
+        tick();
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility);
     tick();
 
     function handleResize() {
@@ -262,6 +276,7 @@ export default function SpaceBackdrop3D() {
 
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);

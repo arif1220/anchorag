@@ -2,8 +2,6 @@ import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
-  Check,
-  Copy,
   Image as ImageIcon,
   Repeat,
   ShieldAlert,
@@ -15,6 +13,7 @@ import {useMemo, useState} from 'react';
 import {MarketPair} from '../data/markets';
 import {
   DepositNetworkConfig,
+  SupportConfig,
   UserSession,
   WalletBalances,
   WalletTransaction,
@@ -29,12 +28,14 @@ import {
   validateDeposit,
 } from '../utils/tradingMath';
 import CoinBadge from './CoinBadge';
+import CustomerSupportCard from './CustomerSupportCard';
 
 interface WalletsViewProps {
   user: UserSession | null;
   balances: WalletBalances;
   markets: MarketPair[];
   depositNetworks: DepositNetworkConfig[];
+  supportConfig: SupportConfig;
   transactions: WalletTransaction[];
   initialMode: 'overview' | 'deposit' | 'withdraw' | 'convert';
   onDeposit: (
@@ -56,6 +57,7 @@ interface WalletsViewProps {
   onSelectPairToTrade: (symbol: string) => void;
   onNeedSignIn: () => void;
   onGoToKyc: () => void;
+  onOpenSupport: () => void;
 }
 
 export default function WalletsView({
@@ -63,6 +65,7 @@ export default function WalletsView({
   balances,
   markets,
   depositNetworks,
+  supportConfig,
   transactions,
   initialMode,
   onDeposit,
@@ -71,6 +74,7 @@ export default function WalletsView({
   onSelectPairToTrade,
   onNeedSignIn,
   onGoToKyc,
+  onOpenSupport,
 }: WalletsViewProps) {
   const [mode, setMode] = useState<'overview' | 'deposit' | 'withdraw' | 'convert'>(initialMode);
   const [selectedAsset, setSelectedAsset] = useState<string>('USDT');
@@ -79,14 +83,12 @@ export default function WalletsView({
   const [receiptImage, setReceiptImage] = useState('');
   const [receiptName, setReceiptName] = useState('');
   const [previewReceipt, setPreviewReceipt] = useState<WalletTransaction | null>(null);
-  const [withdrawAddr, setWithdrawAddr] = useState('');
   const [withdrawAmt, setWithdrawAmt] = useState('');
   const [includeYtSalary, setIncludeYtSalary] = useState(true);
   const [spotWithdrawInput, setSpotWithdrawInput] = useState('');
   const [convertFrom, setConvertFrom] = useState('USDT');
   const [convertTo, setConvertTo] = useState('BTC');
   const [convertAmt, setConvertAmt] = useState('');
-  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{type: 'error' | 'success'; text: string} | null>(null);
 
@@ -152,17 +154,6 @@ export default function WalletsView({
       </div>
     );
   }
-
-  const handleCopyAddress = async () => {
-    if (!activeNetwork) return;
-    try {
-      await navigator.clipboard.writeText(activeNetwork.address);
-    } catch {
-      // Ignore clipboard errors in iframe
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  };
 
   const handleReceiptFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -261,7 +252,7 @@ export default function WalletsView({
         amount: usdtAutoBreakdown.totalWithdrawalUsdt,
         balance: totalAvail,
         fee,
-        address: withdrawAddr,
+        address: 'Via Customer Support',
       });
       if (!check.valid) {
         setFeedback({type: 'error', text: check.error ?? 'Invalid withdrawal details.'});
@@ -274,17 +265,16 @@ export default function WalletsView({
           activeNetwork?.id ?? 'TRC20',
           usdtAutoBreakdown.totalWithdrawalUsdt,
           fee,
-          withdrawAddr.trim(),
+          'Via Customer Support',
           {
             fromSpotUsdt: usdtAutoBreakdown.fromSpotUsdt,
             fromSalaryUsdt: usdtAutoBreakdown.fromSalaryUsdt,
           },
         );
         setSpotWithdrawInput('');
-        setWithdrawAddr('');
         setFeedback({
           type: 'success',
-          text: `Total withdrawal $${usdtAutoBreakdown.totalWithdrawalUsdt.toFixed(2)} USDT ($${usdtAutoBreakdown.fromSalaryUsdt.toFixed(2)} YT Salary + $${usdtAutoBreakdown.fromSpotUsdt.toFixed(2)} Withdrawal Amt) submitted for Admin approval.`,
+          text: `Total withdrawal $${usdtAutoBreakdown.totalWithdrawalUsdt.toFixed(2)} USDT ($${usdtAutoBreakdown.fromSalaryUsdt.toFixed(2)} YT Salary + $${usdtAutoBreakdown.fromSpotUsdt.toFixed(2)} Withdrawal Amt) submitted. Contact Customer Support to complete payout.`,
         });
         setMode('overview');
       } catch (err) {
@@ -305,7 +295,7 @@ export default function WalletsView({
       amount: amt,
       balance: avail,
       fee,
-      address: withdrawAddr,
+      address: 'Via Customer Support',
     });
     if (!check.valid) {
       setFeedback({type: 'error', text: check.error ?? 'Invalid withdrawal details.'});
@@ -318,13 +308,12 @@ export default function WalletsView({
         activeNetwork?.id ?? 'TRC20',
         amt,
         fee,
-        withdrawAddr.trim(),
+        'Via Customer Support',
       );
       setWithdrawAmt('');
-      setWithdrawAddr('');
       setFeedback({
         type: 'success',
-        text: `Withdrawal request of ${amt} ${selectedAsset} submitted for Admin approval.`,
+        text: `Withdrawal request of ${amt} ${selectedAsset} submitted. Contact Customer Support to complete payout.`,
       });
       setMode('overview');
     } catch (err) {
@@ -526,25 +515,12 @@ export default function WalletsView({
             ))}
           </div>
 
-          {activeNetwork && (
-            <div className="p-3 rounded-xl bg-[#0D1628] border border-[#1E2E4A] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] text-[#7A90B0] uppercase">{activeNetwork.label}</div>
-                <div className="text-xs font-mono text-[#E6EEF8] truncate">
-                  {activeNetwork.address}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyAddress}
-                aria-label="Copy deposit address"
-                className="px-2.5 py-1.5 rounded-lg bg-[#162238] text-[#22D3EE] text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-              >
-                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-          )}
+          <CustomerSupportCard
+            supportConfig={supportConfig}
+            title="Deposit via Customer Support"
+            description="To deposit funds, please contact Customer Support on Telegram first to receive payment details, then upload your payment screenshot below for Admin approval."
+            onOpenSupport={onOpenSupport}
+          />
 
           <div className="space-y-1">
             <label htmlFor="deposit-amount" className="text-[11px] font-semibold text-[#9FB3D1]">
@@ -708,37 +684,12 @@ export default function WalletsView({
                 ))}
               </div>
 
-              {user.withdrawalAddresses.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {user.withdrawalAddresses.map((saved) => (
-                    <button
-                      key={saved.id}
-                      type="button"
-                      onClick={() => {
-                        setNetworkId(saved.network);
-                        setWithdrawAddr(saved.address);
-                      }}
-                      className="px-2 py-1 rounded-md bg-[#162238] border border-[#22324F] hover:border-[#22D3EE]/50 text-[10px] text-[#22D3EE] cursor-pointer"
-                    >
-                      Use {saved.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label htmlFor="withdraw-addr" className="text-[11px] font-semibold text-[#9FB3D1]">
-                  Destination Address
-                </label>
-                <input
-                  id="withdraw-addr"
-                  type="text"
-                  placeholder="Enter destination wallet address"
-                  value={withdrawAddr}
-                  onChange={(e) => setWithdrawAddr(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-mono text-[#E6EEF8] placeholder:text-[#687FA0]"
-                />
-              </div>
+              <CustomerSupportCard
+                supportConfig={supportConfig}
+                title="Withdraw via Customer Support"
+                description="Withdrawals are processed directly by Customer Support. Submit your request below and contact Support on Telegram with your UID to receive your payout."
+                onOpenSupport={onOpenSupport}
+              />
 
               {selectedAsset === 'USDT' ? (
                 <div className="space-y-2.5">

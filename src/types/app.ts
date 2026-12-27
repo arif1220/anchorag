@@ -19,6 +19,9 @@ export interface KycData {
   frontImage: string;
   backImage: string;
   selfieImage: string;
+  hasFrontImage?: boolean;
+  hasBackImage?: boolean;
+  hasSelfieImage?: boolean;
   submittedAt: string;
   reviewedAt?: string;
   note?: string;
@@ -86,6 +89,7 @@ export interface WalletTransaction {
   fromSalaryUsdt?: number;
   reference: string;
   receiptImage?: string;
+  hasReceiptImage?: boolean;
   status: 'COMPLETED' | 'PENDING' | 'REJECTED';
   createdAt: string;
 }
@@ -126,6 +130,7 @@ export interface TaskCompletionRecord {
   profitPct?: number;
   rewardUsdt: number;
   receiptImage?: string;
+  hasReceiptImage?: boolean;
   status: 'COMPLETED' | 'PENDING' | 'REJECTED';
   createdAt: string;
 }
@@ -139,6 +144,7 @@ export interface PendingPaidTask {
   expectedProfitUsdt: number;
   totalReturnUsdt: number;
   receiptImage: string;
+  hasReceiptImage?: boolean;
   receiptName: string;
   status: 'PENDING' | 'REJECTED';
   createdAt: string;

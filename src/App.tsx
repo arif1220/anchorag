@@ -1,16 +1,8 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
-import AccountView from './components/AccountView';
-import AdminPanelView from './components/AdminPanelView';
+import {lazy, Suspense, useCallback, useEffect, useMemo, useState} from 'react';
 import BottomNav from './components/BottomNav';
-import FeaturesView from './components/FeaturesView';
 import HeaderBar from './components/HeaderBar';
 import HomeView from './components/HomeView';
 import InstallModal from './components/InstallModal';
-import MarketView from './components/MarketView';
-import SpaceBackdrop3D from './components/SpaceBackdrop3D';
-import TasksView from './components/TasksView';
-import TradeView from './components/TradeView';
-import WalletsView from './components/WalletsView';
 import {
   DEPOSIT_NETWORKS,
   INITIAL_MARKETS,
@@ -28,9 +20,81 @@ import {
   UserSession,
   WalletBalances,
 } from './types/app';
-import {apiFetch} from './utils/apiClient';
+import {ApiError, apiFetch} from './utils/apiClient';
 import {DEFAULT_TASK_CONFIG, TaskSystemConfig} from './utils/taskRules';
 import {TimeframeOption, TradeSide} from './utils/tradingMath';
+
+// Lazy-load secondary views & 3D backdrop so initial paint is blazingly fast
+const AccountView = lazy(() => import('./components/AccountView'));
+const AdminPanelView = lazy(() => import('./components/AdminPanelView'));
+const FeaturesView = lazy(() => import('./components/FeaturesView'));
+const MarketView = lazy(() => import('./components/MarketView'));
+const SpaceBackdrop3D = lazy(() => import('./components/SpaceBackdrop3D'));
+const TasksView = lazy(() => import('./components/TasksView'));
+const TradeView = lazy(() => import('./components/TradeView'));
+const WalletsView = lazy(() => import('./components/WalletsView'));
+
+const LS_USER_TOKEN = 'ac_user_token_v1';
+const LS_ADMIN_TOKEN = 'ac_admin_token_v1';
+const LS_USER_CACHE = 'ac_user_cache_v1';
+const LS_ACTIVE_TAB = 'ac_active_tab_v1';
+const VALID_TABS: NavTab[] = ['home', 'market', 'trade', 'features', 'wallets', 'account', 'admin', 'tasks'];
+
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readCachedUser(): UserSession | null {
+  try {
+    const raw = readStorage(LS_USER_CACHE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserSession;
+    return parsed && typeof parsed.id === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheUserSlim(u: UserSession | null): void {
+  if (!u) {
+    writeStorage(LS_USER_CACHE, null);
+    return;
+  }
+  try {
+    // Keep cached user tiny so localStorage never overflows with base64 images
+    const slim: UserSession = {
+      ...u,
+      kyc: u.kyc
+        ? {...u.kyc, frontImage: '', backImage: '', selfieImage: '', hasFrontImage: Boolean(u.kyc.frontImage), hasBackImage: Boolean(u.kyc.backImage), hasSelfieImage: Boolean(u.kyc.selfieImage)}
+        : null,
+      transactions: u.transactions.slice(0, 20).map((t) => ({...t, receiptImage: undefined, hasReceiptImage: Boolean(t.receiptImage)})),
+    };
+    writeStorage(LS_USER_CACHE, JSON.stringify(slim));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function ViewFallback() {
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center">
+      <div className="w-6 h-6 rounded-full border-2 border-[#22D3EE]/30 border-t-[#22D3EE] animate-spin" aria-label="Loading view" />
+    </div>
+  );
+}
 
 const EMPTY_BALANCES: WalletBalances = {
   USDT: 0,
@@ -50,9 +114,26 @@ const EMPTY_BALANCES: WalletBalances = {
 };
 
 export default function App() {
-  const [userToken, setUserToken] = useState<string | null>(null);
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-  const [user, setUser] = useState<UserSession | null>(null);
+  const [userToken, setUserTokenState] = useState<string | null>(() => readStorage(LS_USER_TOKEN));
+  const [adminToken, setAdminTokenState] = useState<string | null>(() => readStorage(LS_ADMIN_TOKEN));
+  const [user, setUserState] = useState<UserSession | null>(() =>
+    readStorage(LS_USER_TOKEN) ? readCachedUser() : null,
+  );
+
+  const setUserToken = useCallback((token: string | null) => {
+    setUserTokenState(token);
+    writeStorage(LS_USER_TOKEN, token);
+  }, []);
+
+  const setAdminToken = useCallback((token: string | null) => {
+    setAdminTokenState(token);
+    writeStorage(LS_ADMIN_TOKEN, token);
+  }, []);
+
+  const setUser = useCallback((nextUser: UserSession | null) => {
+    setUserState(nextUser);
+    cacheUserSlim(nextUser);
+  }, []);
 
   const [markets, setMarkets] = useState<MarketPair[]>(INITIAL_MARKETS);
   const [miningPlans, setMiningPlans] = useState<MiningPlan[]>(MINING_PLANS);
@@ -70,7 +151,20 @@ export default function App() {
   const [selectedSymbol, setSelectedSymbol] = useState<string>('BTCUSDT');
   const [timeframe, setTimeframe] = useState<TimeframeOption>('1D');
 
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeTab, setActiveTabState] = useState<NavTab>(() => {
+    const saved = readStorage(LS_ACTIVE_TAB) as NavTab | null;
+    if (saved && VALID_TABS.includes(saved)) {
+      if (saved === 'admin' && !readStorage(LS_ADMIN_TOKEN)) return 'account';
+      return saved;
+    }
+    return 'home';
+  });
+
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
+    writeStorage(LS_ACTIVE_TAB, tab);
+  }, []);
+
   const [featureSection, setFeatureSection] = useState<FeatureSection>('miners');
   const [walletMode, setWalletMode] = useState<'overview' | 'deposit' | 'withdraw' | 'convert'>('overview');
   const [installOpen, setInstallOpen] = useState(false);
@@ -80,10 +174,21 @@ export default function App() {
     try {
       const res = await apiFetch<{user: UserSession}>('/api/auth/me', {token: userToken});
       setUser(res.user);
-    } catch {
-      // Ignore transient refresh failure
+    } catch (err) {
+      // Only log out when server explicitly rejects the token (401), never on network hiccups
+      if (err instanceof ApiError && err.status === 401) {
+        setUserToken(null);
+        setUser(null);
+      }
     }
-  }, [userToken]);
+  }, [userToken, setUser, setUserToken]);
+
+  // Restore full live user profile immediately on page refresh / token hydration
+  useEffect(() => {
+    if (userToken) {
+      refreshActiveUser();
+    }
+  }, [userToken, refreshActiveUser]);
 
   const refreshConfigAndTickers = useCallback(async () => {
     try {
@@ -165,9 +270,12 @@ export default function App() {
 
   useEffect(() => {
     refreshConfigAndTickers();
-    const timer = window.setInterval(refreshConfigAndTickers, 10000);
+    const timer = window.setInterval(() => {
+      if (document.hidden || activeTab === 'admin') return;
+      refreshConfigAndTickers();
+    }, 25000);
     return () => window.clearInterval(timer);
-  }, [refreshConfigAndTickers]);
+  }, [refreshConfigAndTickers, activeTab]);
 
   const selectedPair = useMemo(
     () => markets.find((m) => m.symbol === selectedSymbol) ?? markets[0],
@@ -431,19 +539,34 @@ export default function App() {
   const transactions = user?.transactions ?? [];
   const tickets = user?.tickets ?? [];
 
+  const isAdminScreen = activeTab === 'admin';
+
   return (
     <div className="relative min-h-screen bg-[#060B14] text-[#E6EEF8]">
-      <SpaceBackdrop3D />
+      {!isAdminScreen && (
+        <Suspense fallback={null}>
+          <SpaceBackdrop3D />
+        </Suspense>
+      )}
 
-      <div className="relative z-10 mx-auto w-full max-w-[480px] min-h-screen flex flex-col bg-[#0B1220]/92 border-x border-[#1E2E4A] shadow-[0_0_80px_rgba(6,182,212,0.12)]">
-        <HeaderBar
-          user={user}
-          onGoHome={() => setActiveTab('home')}
-          onOpenInstall={() => setInstallOpen(true)}
-          onOpenAccount={() => setActiveTab('account')}
-        />
+      <div
+        className={`relative z-10 mx-auto w-full min-h-screen flex flex-col bg-[#0B1220]/94 border-x border-[#1E2E4A] transition-[max-width] duration-200 ${
+          isAdminScreen
+            ? 'max-w-[1240px] shadow-none'
+            : 'max-w-[480px] shadow-[0_0_80px_rgba(6,182,212,0.12)]'
+        }`}
+      >
+        {!isAdminScreen && (
+          <HeaderBar
+            user={user}
+            onGoHome={() => setActiveTab('home')}
+            onOpenInstall={() => setInstallOpen(true)}
+            onOpenAccount={() => setActiveTab('account')}
+          />
+        )}
 
-        <main className="flex-1 px-4 pt-4 pb-20">
+        <main className={isAdminScreen ? 'flex-1' : 'flex-1 px-4 pt-4 pb-20'}>
+          <Suspense fallback={<ViewFallback />}>
           {activeTab === 'home' && (
             <HomeView
               markets={markets}
@@ -511,6 +634,8 @@ export default function App() {
               user={user}
               taskConfig={taskConfig}
               depositNetworks={depositNetworks}
+              supportConfig={supportConfig}
+              onOpenSupport={() => setActiveTab('account')}
               onBackHome={() => setActiveTab('home')}
               onGoWallets={() => {
                 setWalletMode('overview');
@@ -529,6 +654,7 @@ export default function App() {
               balances={balances}
               markets={markets}
               depositNetworks={depositNetworks}
+              supportConfig={supportConfig}
               transactions={transactions}
               initialMode={walletMode}
               onDeposit={handleDeposit}
@@ -537,6 +663,7 @@ export default function App() {
               onSelectPairToTrade={handleSelectPairToTrade}
               onNeedSignIn={() => setActiveTab('account')}
               onGoToKyc={() => setActiveTab('account')}
+              onOpenSupport={() => setActiveTab('account')}
             />
           )}
 
@@ -571,17 +698,18 @@ export default function App() {
               onBack={() => setActiveTab('account')}
             />
           )}
+          </Suspense>
         </main>
 
-        <BottomNav
-          activeTab={
-            activeTab === 'admin' ? 'account' : activeTab === 'tasks' ? 'features' : activeTab
-          }
-          onSelectTab={(tab) => {
-            if (tab === 'wallets') setWalletMode('overview');
-            setActiveTab(tab);
-          }}
-        />
+        {!isAdminScreen && (
+          <BottomNav
+            activeTab={activeTab === 'tasks' ? 'features' : activeTab}
+            onSelectTab={(tab) => {
+              if (tab === 'wallets') setWalletMode('overview');
+              setActiveTab(tab);
+            }}
+          />
+        )}
       </div>
 
       <InstallModal open={installOpen} onClose={() => setInstallOpen(false)} />

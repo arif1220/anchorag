@@ -29,6 +29,9 @@ export interface KycRecord {
   frontImage: string;
   backImage: string;
   selfieImage: string;
+  hasFrontImage?: boolean;
+  hasBackImage?: boolean;
+  hasSelfieImage?: boolean;
   submittedAt: string;
   reviewedAt?: string;
   note?: string;
@@ -172,6 +175,7 @@ export interface TaskCompletionRecord {
   profitPct?: number;
   rewardUsdt: number;
   receiptImage?: string;
+  hasReceiptImage?: boolean;
   status: 'COMPLETED' | 'PENDING' | 'REJECTED';
   createdAt: string;
 }
@@ -185,6 +189,7 @@ export interface PendingPaidTaskRecord {
   expectedProfitUsdt: number;
   totalReturnUsdt: number;
   receiptImage: string;
+  hasReceiptImage?: boolean;
   receiptName: string;
   status: 'PENDING' | 'REJECTED';
   createdAt: string;
@@ -317,6 +322,7 @@ export interface MiningPlanConfig {
 
 export interface StoreSchema {
   adminPasswordHash: string | null;
+  sessionSecret?: string;
   defaultTradeMode: TradeOutcomeMode;
   supportConfig: SupportConfig;
   taskConfig: TaskSystemConfig;
@@ -392,11 +398,15 @@ export const DEFAULT_COIN_CONFIGS: CoinConfigRecord[] = [
   {symbol: 'XLMUSDT', base: 'XLM', quote: 'USDT', name: 'Stellar', glyph: '*', badgeBg: '#0F172A', badgeText: '#38BDF8', active: true, overridePrice: null},
 ];
 
-const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
-
 function getSessionSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
-  return configured && configured.length >= 16 ? configured : EPHEMERAL_SESSION_SECRET;
+  if (configured && configured.length >= 16) return configured;
+  const store = loadStore();
+  if (!store.sessionSecret || store.sessionSecret.length < 32) {
+    store.sessionSecret = crypto.randomBytes(32).toString('hex');
+    saveStore(store);
+  }
+  return store.sessionSecret;
 }
 
 export function hashPassword(password: string): string {
@@ -429,7 +439,8 @@ export interface TokenPayload {
 }
 
 export function signAuthToken(sub: string, role: 'user' | 'admin'): string {
-  const ttlMs = role === 'admin' ? 1000 * 60 * 60 * 24 : 1000 * 60 * 60 * 24 * 7;
+  // 30-day persistent sessions so neither Admin nor Users get logged out on refresh
+  const ttlMs = 1000 * 60 * 60 * 24 * 30;
   const payload: TokenPayload = {
     sub,
     role,
@@ -567,6 +578,7 @@ function normalizeUser(raw: Partial<StoredUser>): StoredUser {
 function defaultStore(): StoreSchema {
   return {
     adminPasswordHash: null,
+    sessionSecret: crypto.randomBytes(32).toString('hex'),
     defaultTradeMode: 'AUTO',
     supportConfig: {...DEFAULT_SUPPORT_CONFIG},
     taskConfig: structuredClone(DEFAULT_TASK_CONFIG),
@@ -599,6 +611,10 @@ function ensureDataDir(): void {
 function parseStorePayload(parsed: Partial<StoreSchema>, defaults: StoreSchema): StoreSchema {
   return {
     adminPasswordHash: parsed.adminPasswordHash ?? null,
+    sessionSecret:
+      typeof parsed.sessionSecret === 'string' && parsed.sessionSecret.length >= 32
+        ? parsed.sessionSecret
+        : defaults.sessionSecret,
     defaultTradeMode: parsed.defaultTradeMode ?? 'AUTO',
     supportConfig: {
       ...DEFAULT_SUPPORT_CONFIG,
@@ -741,12 +757,65 @@ export function importStoreBackup(payload: unknown): {restoredUsers: number; tot
   return {restoredUsers, totalUsers: current.users.length};
 }
 
-export function saveStore(store: StoreSchema): void {
-  memoryStore = store;
+let pendingWriteTimer: NodeJS.Timeout | null = null;
+let writeInFlight: Promise<void> | null = null;
+let needsFollowupWrite = false;
+let dirtyStoreRef: StoreSchema | null = null;
+
+async function performAsyncWrite(): Promise<void> {
+  if (!dirtyStoreRef) return;
+  const snapshot = JSON.stringify(dirtyStoreRef);
+  dirtyStoreRef = null;
   ensureDataDir();
   const tmpPath = path.resolve(DATA_DIR, `store.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), 'utf8');
+  await fs.promises.writeFile(tmpPath, snapshot, 'utf8');
+  await fs.promises.rename(tmpPath, STORE_PATH);
+}
+
+function scheduleAsyncWrite(): void {
+  if (pendingWriteTimer) return;
+  pendingWriteTimer = setTimeout(() => {
+    pendingWriteTimer = null;
+    if (writeInFlight) {
+      needsFollowupWrite = true;
+      return;
+    }
+    writeInFlight = performAsyncWrite()
+      .catch(() => {
+        // Retry once on transient fs error
+        if (dirtyStoreRef) scheduleAsyncWrite();
+      })
+      .finally(() => {
+        writeInFlight = null;
+        if (needsFollowupWrite || dirtyStoreRef) {
+          needsFollowupWrite = false;
+          scheduleAsyncWrite();
+        }
+      });
+  }, 40);
+  if (typeof pendingWriteTimer.unref === 'function') {
+    pendingWriteTimer.unref();
+  }
+}
+
+export function flushStoreSync(): void {
+  if (pendingWriteTimer) {
+    clearTimeout(pendingWriteTimer);
+    pendingWriteTimer = null;
+  }
+  const target = dirtyStoreRef ?? memoryStore;
+  if (!target) return;
+  dirtyStoreRef = null;
+  ensureDataDir();
+  const tmpPath = path.resolve(DATA_DIR, `store.${process.pid}.${Date.now()}.sync.tmp`);
+  fs.writeFileSync(tmpPath, JSON.stringify(target), 'utf8');
   fs.renameSync(tmpPath, STORE_PATH);
+}
+
+export function saveStore(store: StoreSchema): void {
+  memoryStore = store;
+  dirtyStoreRef = store;
+  scheduleAsyncWrite();
 }
 
 export function sanitizeUser(user: StoredUser): PublicUser {
@@ -754,5 +823,48 @@ export function sanitizeUser(user: StoredUser): PublicUser {
   return {
     ...rest,
     hasPassword: Boolean(passwordHash),
+  };
+}
+
+/**
+ * Strips heavy base64 image payloads so Admin overview & lists return in <10ms
+ * with tiny JSON sizes instead of megabytes of inline screenshots/KYC photos.
+ */
+export function sanitizeUserLight(user: StoredUser): PublicUser {
+  const {passwordHash, kyc, transactions, taskState, ...rest} = user;
+  return {
+    ...rest,
+    hasPassword: Boolean(passwordHash),
+    kyc: kyc
+      ? {
+          ...kyc,
+          frontImage: '',
+          backImage: '',
+          selfieImage: '',
+          hasFrontImage: Boolean(kyc.frontImage),
+          hasBackImage: Boolean(kyc.backImage),
+          hasSelfieImage: Boolean(kyc.selfieImage),
+        }
+      : null,
+    transactions: transactions.map((tx) => ({
+      ...tx,
+      receiptImage: undefined,
+      hasReceiptImage: Boolean(tx.receiptImage),
+    })),
+    taskState: {
+      ...taskState,
+      pendingPaidTask: taskState.pendingPaidTask
+        ? {
+            ...taskState.pendingPaidTask,
+            receiptImage: '',
+            hasReceiptImage: Boolean(taskState.pendingPaidTask.receiptImage),
+          }
+        : null,
+      history: taskState.history.map((h) => ({
+        ...h,
+        receiptImage: undefined,
+        hasReceiptImage: Boolean(h.receiptImage),
+      })),
+    },
   };
 }
