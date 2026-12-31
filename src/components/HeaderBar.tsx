@@ -7,6 +7,7 @@ interface HeaderBarProps {
   onGoHome: () => void;
   onOpenInstall: () => void;
   onOpenAccount: () => void;
+  isInstalled?: boolean;
 }
 
 export default function HeaderBar({
@@ -14,6 +15,7 @@ export default function HeaderBar({
   onGoHome,
   onOpenInstall,
   onOpenAccount,
+  isInstalled = false,
 }: HeaderBarProps) {
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-4 px-4 py-3 bg-[#0B1220] border-b border-[#1E2E4A]">
@@ -29,14 +31,16 @@ export default function HeaderBar({
       </button>
 
       <div className="flex items-center gap-2.5 shrink-0">
-        <button
-          type="button"
-          onClick={onOpenInstall}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-        >
-          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Install</span>
-        </button>
+        {!isInstalled && (
+          <button
+            type="button"
+            onClick={onOpenInstall}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Install</span>
+          </button>
+        )}
 
         <button
           type="button"

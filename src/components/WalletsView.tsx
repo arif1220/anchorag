@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
+  ClipboardPaste,
   Image as ImageIcon,
   Repeat,
   ShieldAlert,
@@ -19,7 +20,6 @@ import {
   WalletTransaction,
 } from '../types/app';
 import {readAndOptimizeImageFile} from '../utils/imageUpload';
-import {calculateExplicitWithdrawalBreakdown} from '../utils/taskRules';
 import {
   calculateSpotAssetConvert,
   canWithdrawWithKyc,
@@ -83,9 +83,8 @@ export default function WalletsView({
   const [receiptImage, setReceiptImage] = useState('');
   const [receiptName, setReceiptName] = useState('');
   const [previewReceipt, setPreviewReceipt] = useState<WalletTransaction | null>(null);
+  const [withdrawAddr, setWithdrawAddr] = useState('');
   const [withdrawAmt, setWithdrawAmt] = useState('');
-  const [includeYtSalary, setIncludeYtSalary] = useState(true);
-  const [spotWithdrawInput, setSpotWithdrawInput] = useState('');
   const [convertFrom, setConvertFrom] = useState('USDT');
   const [convertTo, setConvertTo] = useState('BTC');
   const [convertAmt, setConvertAmt] = useState('');
@@ -211,48 +210,47 @@ export default function WalletsView({
   };
 
   const usdtSpotBalance = Number(Math.max(0, balances.USDT ?? 0).toFixed(2));
-  const rawSpotWithdrawNum =
-    spotWithdrawInput.trim() === '' ? 0 : Number(spotWithdrawInput);
+  const totalUsdtWithdrawAvail = Number((usdtSpotBalance + youtubeSalaryUsdt).toFixed(2));
 
-  const usdtAutoBreakdown = useMemo(
-    () =>
-      calculateExplicitWithdrawalBreakdown({
-        includeYoutubeSalary: includeYtSalary,
-        youtubeSalaryUsdt,
-        spotWithdrawalInput: rawSpotWithdrawNum,
-        spotBalanceUsdt: usdtSpotBalance,
-      }),
-    [includeYtSalary, youtubeSalaryUsdt, rawSpotWithdrawNum, usdtSpotBalance],
-  );
+  const handlePasteWithdrawAddr = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        setWithdrawAddr(text.trim());
+        setFeedback(null);
+      }
+    } catch {
+      setFeedback({type: 'error', text: 'Clipboard access blocked — please paste manually.'});
+    }
+  };
 
   const handleSubmitWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
     const fee = selectedAsset === 'USDT' ? activeNetwork?.fee ?? 1 : 0;
+    const amt = Number(withdrawAmt);
+    const cleanAddr = withdrawAddr.trim();
+
+    if (cleanAddr.length < 10) {
+      setFeedback({type: 'error', text: 'Please paste a valid destination wallet address.'});
+      return;
+    }
 
     if (selectedAsset === 'USDT') {
-      if (!Number.isFinite(rawSpotWithdrawNum) || rawSpotWithdrawNum < 0) {
-        setFeedback({type: 'error', text: 'Enter a valid Spot Withdrawal Amount.'});
+      if (!Number.isFinite(amt) || amt <= 0) {
+        setFeedback({type: 'error', text: 'Enter a valid Total Withdrawal Amount.'});
         return;
       }
-      if (!usdtAutoBreakdown.valid) {
-        setFeedback({
-          type: 'error',
-          text: usdtAutoBreakdown.error ?? 'Invalid USDT withdrawal breakdown.',
-        });
+      if (amt < 20) {
+        setFeedback({type: 'error', text: 'Minimum USDT withdrawal is 20.00 USDT.'});
         return;
       }
-      if (usdtAutoBreakdown.totalWithdrawalUsdt < 20) {
-        setFeedback({type: 'error', text: 'Minimum USDT total withdrawal is 20.00 USDT.'});
-        return;
-      }
-      const totalAvail = Number((usdtSpotBalance + youtubeSalaryUsdt).toFixed(2));
       const check = canWithdrawWithKyc({
         kycStatus: user.kycStatus,
-        amount: usdtAutoBreakdown.totalWithdrawalUsdt,
-        balance: totalAvail,
+        amount: amt,
+        balance: totalUsdtWithdrawAvail,
         fee,
-        address: 'Via Customer Support',
+        address: cleanAddr,
       });
       if (!check.valid) {
         setFeedback({type: 'error', text: check.error ?? 'Invalid withdrawal details.'});
@@ -260,21 +258,12 @@ export default function WalletsView({
       }
       setBusy(true);
       try {
-        await onWithdraw(
-          'USDT',
-          activeNetwork?.id ?? 'TRC20',
-          usdtAutoBreakdown.totalWithdrawalUsdt,
-          fee,
-          'Via Customer Support',
-          {
-            fromSpotUsdt: usdtAutoBreakdown.fromSpotUsdt,
-            fromSalaryUsdt: usdtAutoBreakdown.fromSalaryUsdt,
-          },
-        );
-        setSpotWithdrawInput('');
+        await onWithdraw('USDT', activeNetwork?.id ?? 'TRC20', amt, fee, cleanAddr);
+        setWithdrawAmt('');
+        setWithdrawAddr('');
         setFeedback({
           type: 'success',
-          text: `Total withdrawal $${usdtAutoBreakdown.totalWithdrawalUsdt.toFixed(2)} USDT ($${usdtAutoBreakdown.fromSalaryUsdt.toFixed(2)} YT Salary + $${usdtAutoBreakdown.fromSpotUsdt.toFixed(2)} Withdrawal Amt) submitted. Contact Customer Support to complete payout.`,
+          text: `Withdrawal request of $${amt.toFixed(2)} USDT submitted for approval.`,
         });
         setMode('overview');
       } catch (err) {
@@ -288,14 +277,13 @@ export default function WalletsView({
       return;
     }
 
-    const amt = Number(withdrawAmt);
     const avail = balances[selectedAsset] ?? 0;
     const check = canWithdrawWithKyc({
       kycStatus: user.kycStatus,
       amount: amt,
       balance: avail,
       fee,
-      address: 'Via Customer Support',
+      address: cleanAddr,
     });
     if (!check.valid) {
       setFeedback({type: 'error', text: check.error ?? 'Invalid withdrawal details.'});
@@ -303,17 +291,12 @@ export default function WalletsView({
     }
     setBusy(true);
     try {
-      await onWithdraw(
-        selectedAsset,
-        activeNetwork?.id ?? 'TRC20',
-        amt,
-        fee,
-        'Via Customer Support',
-      );
+      await onWithdraw(selectedAsset, activeNetwork?.id ?? 'TRC20', amt, fee, cleanAddr);
       setWithdrawAmt('');
+      setWithdrawAddr('');
       setFeedback({
         type: 'success',
-        text: `Withdrawal request of ${amt} ${selectedAsset} submitted. Contact Customer Support to complete payout.`,
+        text: `Withdrawal request of ${amt} ${selectedAsset} submitted for approval.`,
       });
       setMode('overview');
     } catch (err) {
@@ -381,36 +364,21 @@ export default function WalletsView({
           <div className="text-xs font-mono tabular-nums text-[#7A90B0]">
             ≈ {(totalUsdValue / btcPrice).toFixed(6)} BTC
           </div>
-          <div className="mt-2.5 grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center">
-            <div className="p-2 rounded-xl bg-[#0D1628] border border-[#22D3EE]/30">
-              <div className="text-[9px] text-[#22D3EE] uppercase leading-tight">
-                YT Salary
+          <div className="mt-2.5 p-3 rounded-xl bg-[#0D1628] border border-[#10B981]/40 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold tracking-wide text-[#10B981] uppercase">
+                Total Withdrawal Amount
               </div>
-              <div className="text-xs font-bold font-mono tabular-nums text-[#22D3EE] mt-0.5">
-                ${youtubeSalaryUsdt.toFixed(2)}
-              </div>
-            </div>
-            <span className="text-xs font-bold text-[#8EA4C4]" aria-hidden="true">
-              +
-            </span>
-            <div className="p-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A]">
-              <div className="text-[9px] text-[#8EA4C4] uppercase leading-tight">
-                Withdrawal Amt
-              </div>
-              <div className="text-xs font-bold font-mono tabular-nums text-[#E6EEF8] mt-0.5">
-                ${usdtSpotBalance.toFixed(2)}
+              <div className="text-[10px] text-[#8EA4C4] mt-0.5">
+                No max limit · Unlimited amount
               </div>
             </div>
-            <span className="text-xs font-bold text-[#10B981]" aria-hidden="true">
-              =
-            </span>
-            <div className="p-2 rounded-xl bg-[#0D1628] border border-[#10B981]/40">
-              <div className="text-[9px] text-[#10B981] uppercase leading-tight">
-                Total Withdrawal
-              </div>
-              <div className="text-xs font-bold font-mono tabular-nums text-[#34D399] mt-0.5">
-                ${(usdtSpotBalance + youtubeSalaryUsdt).toFixed(2)}
-              </div>
+            <div className="text-base font-bold font-mono tabular-nums text-[#34D399] shrink-0">
+              $
+              {totalUsdtWithdrawAvail.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </div>
           </div>
         </div>
@@ -684,138 +652,111 @@ export default function WalletsView({
                 ))}
               </div>
 
-              <CustomerSupportCard
-                supportConfig={supportConfig}
-                title="Withdraw via Customer Support"
-                description="Withdrawals are processed directly by Customer Support. Submit your request below and contact Support on Telegram with your UID to receive your payout."
-                onOpenSupport={onOpenSupport}
-              />
+              {user.withdrawalAddresses.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {user.withdrawalAddresses.map((saved) => (
+                    <button
+                      key={saved.id}
+                      type="button"
+                      onClick={() => {
+                        setNetworkId(saved.network);
+                        setWithdrawAddr(saved.address);
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-[#162238] border border-[#22324F] hover:border-[#22D3EE]/50 text-[10px] text-[#22D3EE] cursor-pointer"
+                    >
+                      Use {saved.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
-              {selectedAsset === 'USDT' ? (
-                <div className="space-y-2.5">
-                  <div className="p-3 rounded-xl bg-[#0D1628] border border-[#1E2E4A] space-y-2.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <label className="inline-flex items-center gap-2 font-semibold text-[#22D3EE] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={includeYtSalary}
-                          onChange={(e) => setIncludeYtSalary(e.target.checked)}
-                          className="accent-[#22D3EE]"
-                        />
-                        <span>Include YT Salary</span>
-                      </label>
-                      <span className="font-mono font-bold text-[#22D3EE]">
-                        YT Salary: ${usdtAutoBreakdown.fromSalaryUsdt.toFixed(2)}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-[1fr_auto_1.2fr_auto_1fr] items-end gap-1.5 text-center">
-                      <div className="p-2 rounded-lg bg-[#08101E] border border-[#22D3EE]/35">
-                        <div className="text-[9px] text-[#22D3EE] uppercase">YT Salary</div>
-                        <div
-                          data-testid="withdraw-yt-salary"
-                          className="text-xs font-bold font-mono tabular-nums text-[#22D3EE] mt-0.5"
-                        >
-                          ${usdtAutoBreakdown.fromSalaryUsdt.toFixed(2)}
-                        </div>
-                      </div>
-
-                      <span className="pb-2 text-xs font-bold text-[#8EA4C4]" aria-hidden="true">
-                        +
-                      </span>
-
-                      <div className="text-left space-y-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <label
-                            htmlFor="withdraw-spot-amt"
-                            className="text-[9px] font-semibold text-[#9FB3D1] uppercase"
-                          >
-                            Withdrawal Amt
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setSpotWithdrawInput(usdtSpotBalance.toFixed(2))}
-                            className="text-[9px] font-bold text-[#22D3EE] hover:underline cursor-pointer"
-                          >
-                            Max ${usdtSpotBalance.toFixed(0)}
-                          </button>
-                        </div>
-                        <input
-                          id="withdraw-spot-amt"
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="0.00"
-                          value={spotWithdrawInput}
-                          onChange={(e) => setSpotWithdrawInput(e.target.value)}
-                          className="w-full px-2.5 py-2 rounded-lg bg-[#08101E] border border-[#22324F] text-xs font-mono tabular-nums text-[#E6EEF8] placeholder:text-[#687FA0]"
-                        />
-                      </div>
-
-                      <span className="pb-2 text-xs font-bold text-[#10B981]" aria-hidden="true">
-                        =
-                      </span>
-
-                      <div className="p-2 rounded-lg bg-[#08101E] border border-[#10B981]/50">
-                        <div className="text-[9px] text-[#10B981] uppercase">Total Amount</div>
-                        <div
-                          data-testid="withdraw-total-amount"
-                          className="text-xs font-bold font-mono tabular-nums text-[#34D399] mt-0.5"
-                        >
-                          ${usdtAutoBreakdown.totalWithdrawalUsdt.toFixed(2)}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-[10px] font-mono text-[#7A90B0] flex justify-between">
-                      <span>Spot Avail: ${usdtSpotBalance.toFixed(2)}</span>
-                      <span>
-                        Total Auto-Sum: ${usdtAutoBreakdown.totalWithdrawalUsdt.toFixed(2)} USDT
-                      </span>
-                    </div>
-                  </div>
-
+              <div className="space-y-1">
+                <label htmlFor="withdraw-addr" className="text-[11px] font-semibold text-[#9FB3D1]">
+                  Wallet Address ({activeNetwork?.id ?? networkId})
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="withdraw-addr"
+                    type="text"
+                    placeholder="Paste your receiving wallet address"
+                    value={withdrawAddr}
+                    onChange={(e) => setWithdrawAddr(e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-mono text-[#E6EEF8] placeholder:text-[#687FA0]"
+                  />
                   <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full py-2.5 rounded-xl bg-[#22D3EE] hover:bg-[#06B6D4] disabled:opacity-60 text-[#04101D] text-xs font-bold cursor-pointer"
+                    type="button"
+                    onClick={handlePasteWithdrawAddr}
+                    className="px-3 py-2.5 rounded-xl bg-[#162238] border border-[#22324F] hover:border-[#22D3EE]/50 text-[#22D3EE] text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
-                    {busy
-                      ? 'Submitting...'
-                      : `Submit Total Withdrawal ($${usdtAutoBreakdown.totalWithdrawalUsdt.toFixed(2)} USDT)`}
+                    <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Paste</span>
                   </button>
                 </div>
-              ) : (
-                <>
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <label htmlFor="withdraw-amt" className="font-semibold text-[#9FB3D1]">
-                        Amount ({selectedAsset})
-                      </label>
-                      <span className="font-mono tabular-nums text-[#7A90B0]">
-                        Avail: {(balances[selectedAsset] ?? 0).toFixed(6)} {selectedAsset}
-                      </span>
-                    </div>
-                    <input
-                      id="withdraw-amt"
-                      type="number"
-                      step="any"
-                      placeholder={`Enter ${selectedAsset} amount`}
-                      value={withdrawAmt}
-                      onChange={(e) => setWithdrawAmt(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-mono tabular-nums text-[#E6EEF8] placeholder:text-[#687FA0]"
-                    />
-                  </div>
+              </div>
 
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <label htmlFor="withdraw-total-amt" className="font-semibold text-[#9FB3D1]">
+                    Total Withdrawal Amount ({selectedAsset})
+                  </label>
                   <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full py-2.5 rounded-xl bg-[#22D3EE] hover:bg-[#06B6D4] disabled:opacity-60 text-[#04101D] text-xs font-bold cursor-pointer"
+                    type="button"
+                    onClick={() =>
+                      setWithdrawAmt(
+                        selectedAsset === 'USDT'
+                          ? totalUsdtWithdrawAvail.toFixed(2)
+                          : String(balances[selectedAsset] ?? 0),
+                      )
+                    }
+                    className="font-mono font-bold text-[#22D3EE] hover:underline cursor-pointer"
                   >
-                    {busy ? 'Submitting...' : 'Submit Withdrawal'}
+                    Max:{' '}
+                    {selectedAsset === 'USDT'
+                      ? `$${totalUsdtWithdrawAvail.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : `${(balances[selectedAsset] ?? 0).toFixed(6)} ${selectedAsset}`}
                   </button>
-                </>
-              )}
+                </div>
+                <input
+                  id="withdraw-total-amt"
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder={
+                    selectedAsset === 'USDT'
+                      ? 'Enter total withdrawal amount (no max limit)'
+                      : `Enter ${selectedAsset} amount`
+                  }
+                  value={withdrawAmt}
+                  onChange={(e) => setWithdrawAmt(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#0D1628] border border-[#22324F] text-sm font-mono tabular-nums text-[#E6EEF8] placeholder:text-[#687FA0] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                {selectedAsset === 'USDT' && (
+                  <p className="text-[10px] text-[#7A90B0]">
+                    No maximum withdrawal limit — enter any amount up to your full balance (min 20
+                    USDT).
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-2.5 rounded-xl bg-[#22D3EE] hover:bg-[#06B6D4] disabled:opacity-60 text-[#04101D] text-xs font-bold cursor-pointer"
+              >
+                {busy
+                  ? 'Submitting...'
+                  : `Submit Withdrawal${Number(withdrawAmt) > 0 ? ` (${Number(withdrawAmt).toFixed(selectedAsset === 'USDT' ? 2 : 4)} ${selectedAsset})` : ''}`}
+              </button>
+
+              <CustomerSupportCard
+                supportConfig={supportConfig}
+                title="Need Help? Customer Support"
+                description="Withdrawals are approved by Admin / Customer Support. Contact Support on Telegram with your UID if you need assistance."
+                onOpenSupport={onOpenSupport}
+              />
             </form>
           )}
         </section>
@@ -938,9 +879,12 @@ export default function WalletsView({
                       ${usdVal.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 6})}
                     </div>
                     {asset.symbol === 'USDT' && (
-                      <div className="text-[10px] text-[#22D3EE]">
-                        YT Salary: ${youtubeSalaryUsdt.toFixed(2)} · Total Withdrawal: $
-                        {((balances.USDT ?? 0) + youtubeSalaryUsdt).toFixed(2)}
+                      <div className="text-[10px] text-[#34D399]">
+                        Total Withdrawal: $
+                        {totalUsdtWithdrawAvail.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
                       </div>
                     )}
                   </div>

@@ -2373,7 +2373,10 @@ async function startServer() {
         maxAge: '1h',
         etag: true,
         setHeaders(res, filePath) {
-          if (filePath.endsWith('.html')) {
+          if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json');
             res.setHeader('Cache-Control', 'no-cache');
           }
         },

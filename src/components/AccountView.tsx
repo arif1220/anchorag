@@ -80,6 +80,7 @@ interface AccountViewProps {
   onSubmitTicket: (subject: string, message: string) => Promise<void>;
   onSignOut: () => void;
   onOpenInstall: () => void;
+  isInstalled?: boolean;
   onOpenAdmin: () => void;
   onOpenTasks: () => void;
 }
@@ -114,6 +115,7 @@ export default function AccountView({
   onSubmitTicket,
   onSignOut,
   onOpenInstall,
+  isInstalled = false,
   onOpenAdmin,
   onOpenTasks,
 }: AccountViewProps) {
@@ -535,24 +537,26 @@ export default function AccountView({
           </button>
         </section>
 
-        <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-xs font-bold tracking-wider text-[#E6EEF8]">
-              INSTALL APP (MOBILE &amp; PC)
+        {!isInstalled && (
+          <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-bold tracking-wider text-[#E6EEF8]">
+                INSTALL APP (MOBILE &amp; PC)
+              </div>
+              <p className="text-[11px] text-[#8EA4C4]">
+                Add AnchoragCoin app to Home Screen or Desktop
+              </p>
             </div>
-            <p className="text-[11px] text-[#8EA4C4]">
-              Add AnchoragCoin app to Home Screen or Desktop
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenInstall}
-            className="px-3.5 py-2 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Install</span>
-          </button>
-        </section>
+            <button
+              type="button"
+              onClick={onOpenInstall}
+              className="px-3.5 py-2 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Install</span>
+            </button>
+          </section>
+        )}
       </div>
     );
   }
@@ -655,29 +659,31 @@ export default function AccountView({
           </section>
 
           {/* Install App Card */}
-          <section className="rounded-2xl p-3.5 bg-[#0F1B30] border border-[#22D3EE]/35 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#22D3EE]/15 border border-[#22D3EE]/40 flex items-center justify-center text-xs font-extrabold text-[#22D3EE] shrink-0">
-                A
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[#E6EEF8] truncate">
-                  INSTALL APP (MOBILE &amp; PC)
+          {!isInstalled && (
+            <section className="rounded-2xl p-3.5 bg-[#0F1B30] border border-[#22D3EE]/35 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#22D3EE]/15 border border-[#22D3EE]/40 flex items-center justify-center text-xs font-extrabold text-[#22D3EE] shrink-0">
+                  A
                 </div>
-                <p className="text-[10px] text-[#8EA4C4] truncate">
-                  Add AnchoragCoin app to Home Screen or Desktop
-                </p>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#E6EEF8] truncate">
+                    INSTALL APP (MOBILE &amp; PC)
+                  </div>
+                  <p className="text-[10px] text-[#8EA4C4] truncate">
+                    Add AnchoragCoin app to Home Screen or Desktop
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              onClick={onOpenInstall}
-              className="px-3.5 py-1.5 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-xs font-bold shrink-0 cursor-pointer"
-            >
-              Install
-            </button>
-          </section>
+              <button
+                type="button"
+                onClick={onOpenInstall}
+                className="px-3.5 py-1.5 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-xs font-bold shrink-0 cursor-pointer"
+              >
+                Install
+              </button>
+            </section>
+          )}
 
           {/* Menu Group 1: Daily Tasks, Verifications & Trade History */}
           <div className="ac-card rounded-2xl divide-y divide-[#182640] overflow-hidden">

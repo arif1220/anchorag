@@ -1,8 +1,9 @@
+import {X} from 'lucide-react';
 import {lazy, Suspense, useCallback, useEffect, useMemo, useState} from 'react';
 import BottomNav from './components/BottomNav';
 import HeaderBar from './components/HeaderBar';
 import HomeView from './components/HomeView';
-import InstallModal from './components/InstallModal';
+import {usePWAInstall} from './hooks/usePWAInstall';
 import {
   DEPOSIT_NETWORKS,
   INITIAL_MARKETS,
@@ -167,7 +168,7 @@ export default function App() {
 
   const [featureSection, setFeatureSection] = useState<FeatureSection>('miners');
   const [walletMode, setWalletMode] = useState<'overview' | 'deposit' | 'withdraw' | 'convert'>('overview');
-  const [installOpen, setInstallOpen] = useState(false);
+  const {isInstalled, installHint, triggerInstall, dismissHint} = usePWAInstall();
 
   const refreshActiveUser = useCallback(async () => {
     if (!userToken) return;
@@ -560,8 +561,9 @@ export default function App() {
           <HeaderBar
             user={user}
             onGoHome={() => setActiveTab('home')}
-            onOpenInstall={() => setInstallOpen(true)}
+            onOpenInstall={triggerInstall}
             onOpenAccount={() => setActiveTab('account')}
+            isInstalled={isInstalled}
           />
         )}
 
@@ -683,7 +685,8 @@ export default function App() {
               onMarkNotificationsRead={handleMarkNotificationsRead}
               onSubmitTicket={handleSubmitTicket}
               onSignOut={handleSignOut}
-              onOpenInstall={() => setInstallOpen(true)}
+              onOpenInstall={triggerInstall}
+              isInstalled={isInstalled}
               onOpenAdmin={() => setActiveTab('admin')}
               onOpenTasks={() => setActiveTab('tasks')}
             />
@@ -712,7 +715,22 @@ export default function App() {
         )}
       </div>
 
-      <InstallModal open={installOpen} onClose={() => setInstallOpen(false)} />
+      {installHint && (
+        <div
+          role="status"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,420px)] rounded-xl bg-[#0E1729] border border-[#22D3EE]/50 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-2 text-xs text-[#E6EEF8]"
+        >
+          <span>{installHint}</span>
+          <button
+            type="button"
+            onClick={dismissHint}
+            aria-label="Dismiss install hint"
+            className="text-[#8EA4C4] hover:text-white shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
