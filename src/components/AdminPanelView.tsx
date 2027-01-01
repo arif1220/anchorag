@@ -3,12 +3,15 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Bell,
+  Check,
   Coins,
+  Copy,
   Cpu,
   Gift,
   Download,
   Eye,
   LayoutDashboard,
+  Link2,
   ListChecks,
   Lock,
   MessageCircle,
@@ -36,10 +39,12 @@ import {
   WalletTransaction,
 } from '../types/app';
 import {ApiError, apiFetch} from '../utils/apiClient';
+import {buildPortalShareLinks, getPortalDisplayCode} from '../utils/portalRegion';
 import {ALLOWED_PROFIT_TIERS, ReviewSiteConfig, TaskLevelRule} from '../utils/taskRules';
 import AdminSettingsTabs, {SettingsSubTab} from './admin/AdminSettingsTabs';
 
 interface AdminPanelViewProps {
+  panel?: 'main' | 'egypt';
   adminToken: string | null;
   onSetAdminToken: (token: string | null) => void;
   onRefreshActiveUser: () => Promise<void>;
@@ -100,9 +105,13 @@ const ALL_COINS = [
   'XLM',
 ];
 
-function readSavedSection(): AdminSection {
+function tabStorageKey(panel: 'main' | 'egypt'): string {
+  return panel === 'egypt' ? 'ac_admin_egypt_tab_v1' : LS_ADMIN_TAB;
+}
+
+function readSavedSection(panel: 'main' | 'egypt'): AdminSection {
   try {
-    const saved = window.localStorage.getItem(LS_ADMIN_TAB) as AdminSection | null;
+    const saved = window.localStorage.getItem(tabStorageKey(panel)) as AdminSection | null;
     if (saved && VALID_SECTIONS.includes(saved)) return saved;
   } catch {
     // ignore storage errors
@@ -110,9 +119,9 @@ function readSavedSection(): AdminSection {
   return 'OVERVIEW';
 }
 
-function saveSection(sec: AdminSection): void {
+function saveSection(panel: 'main' | 'egypt', sec: AdminSection): void {
   try {
-    window.localStorage.setItem(LS_ADMIN_TAB, sec);
+    window.localStorage.setItem(tabStorageKey(panel), sec);
   } catch {
     // ignore
   }
@@ -138,22 +147,63 @@ function formatShortDate(iso?: string): string {
 }
 
 export default function AdminPanelView({
+  panel = 'main',
   adminToken,
   onSetAdminToken,
   onRefreshActiveUser,
   onRefreshConfig,
   onBack,
 }: AdminPanelViewProps) {
+  const isEgypt = panel === 'egypt';
+  const shareRegion = isEgypt ? 'Egypt' : 'USA';
+  const shareLinks = useMemo(
+    () =>
+      buildPortalShareLinks(
+        typeof window !== 'undefined' ? window.location.origin : '',
+        shareRegion,
+      ),
+    [shareRegion],
+  );
+  const defaultCode = getPortalDisplayCode(shareRegion);
+  const [copiedKey, setCopiedKey] = useState<'user' | 'admin' | 'code' | null>(null);
+  const handleCopyShare = async (key: 'user' | 'admin' | 'code', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // Clipboard may be blocked in iframe
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey(null), 1600);
+  };
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [pinEnabled, setPinEnabled] = useState<boolean>(false);
   const [password, setPassword] = useState('');
+  const [loginPin, setLoginPin] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
-  const [section, setSectionState] = useState<AdminSection>(() => readSavedSection());
-  const setSection = useCallback((next: AdminSection) => {
-    setSectionState(next);
-    saveSection(next);
-  }, []);
+  // Security PIN & Frontend Portal Lock drafts
+  const [newAdminPin, setNewAdminPin] = useState('');
+  const [newPortalCode, setNewPortalCode] = useState('');
+  const [securityBusy, setSecurityBusy] = useState(false);
+
+  const [section, setSectionState] = useState<AdminSection>(() => {
+    const saved = readSavedSection(panel);
+    if (
+      isEgypt &&
+      (saved === 'PAID_TASKS' || saved === 'YT_SALARY' || saved === 'TASK_RULES')
+    ) {
+      return 'OVERVIEW';
+    }
+    return saved;
+  });
+  const setSection = useCallback(
+    (next: AdminSection) => {
+      setSectionState(next);
+      saveSection(panel, next);
+    },
+    [panel],
+  );
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -296,10 +346,16 @@ export default function AdminPanelView({
       loadOverview(adminToken);
       return;
     }
-    apiFetch<{needsSetup: boolean}>('/api/admin/status')
-      .then((res) => setNeedsSetup(res.needsSetup))
-      .catch(() => setNeedsSetup(false));
-  }, [adminToken, loadOverview]);
+    apiFetch<{needsSetup: boolean; pinEnabled?: boolean}>(`/api/admin/status?panel=${panel}`)
+      .then((res) => {
+        setNeedsSetup(res.needsSetup);
+        setPinEnabled(Boolean(res.pinEnabled));
+      })
+      .catch(() => {
+        setNeedsSetup(false);
+        setPinEnabled(false);
+      });
+  }, [adminToken, loadOverview, panel]);
 
   const syncAll = useCallback(
     async (notice?: string) => {
@@ -321,16 +377,44 @@ export default function AdminPanelView({
     setAuthBusy(true);
     try {
       const endpoint = needsSetup ? '/api/admin/claim' : '/api/admin/login';
-      const res = await apiFetch<{token: string}>(endpoint, {
+      const bodyPayload: {password: string; panel: 'main' | 'egypt'; pin?: string} = {
+        password,
+        panel,
+      };
+      if (loginPin.trim()) bodyPayload.pin = loginPin.trim();
+      const res = await apiFetch<{token: string; pinEnabled?: boolean}>(endpoint, {
         method: 'POST',
-        body: {password},
+        body: bodyPayload,
       });
+      if (res.pinEnabled !== undefined) setPinEnabled(Boolean(res.pinEnabled));
       onSetAdminToken(res.token);
       setPassword('');
+      setLoginPin('');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleUpdateSecurity = async (patch: {adminPin?: string | null; portalCode?: string | null}, msg: string) => {
+    if (!adminToken) return;
+    setSecurityBusy(true);
+    try {
+      const res = await apiFetch<{security: {pinEnabled: boolean; portalLockEnabled: boolean}}>(
+        '/api/admin/security',
+        {method: 'PATCH', token: adminToken, body: patch},
+      );
+      setPinEnabled(res.security.pinEnabled);
+      setOverview((prev) => (prev ? {...prev, security: res.security} : prev));
+      if (patch.adminPin !== undefined) setNewAdminPin('');
+      if (patch.portalCode !== undefined) setNewPortalCode('');
+      await onRefreshConfig().catch(() => {});
+      showNotice(msg);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Failed to update security settings.');
+    } finally {
+      setSecurityBusy(false);
     }
   };
 
@@ -513,7 +597,7 @@ export default function AdminPanelView({
       setNuUsdt('0');
       setNuSalary('0');
       setShowAddUser(false);
-      await syncAll('New user created.');
+      await syncAll(isEgypt ? 'New Egypt customer created.' : 'New user created.');
     } catch (err) {
       showNotice(err instanceof Error ? err.message : 'Create user failed.');
     }
@@ -916,19 +1000,29 @@ export default function AdminPanelView({
               </div>
               <div>
                 <h1 className="text-lg font-bold text-[#E6EEF8]">
-                  {needsSetup ? 'Set Admin Password' : 'Admin Control Center'}
+                  {isEgypt
+                    ? needsSetup
+                      ? 'Set Egypt Admin Password'
+                      : 'Egypt Admin Control Center'
+                    : needsSetup
+                      ? 'Set Admin Password'
+                      : 'Admin Control Center'}
                 </h1>
                 <p className="text-xs text-[#8EA4C4]">
                   {needsSetup
-                    ? 'First-time setup — create your admin password (6+ chars).'
-                    : 'Your session stays signed in even after refreshing.'}
+                    ? isEgypt
+                      ? 'First-time setup — create password for Egypt country panel (6+ chars).'
+                      : 'First-time setup — create your admin password (6+ chars).'
+                    : isEgypt
+                      ? 'Manage Egypt country users, KYC, tasks & payouts separately.'
+                      : 'Your session stays signed in even after refreshing.'}
                 </p>
               </div>
             </div>
 
             <div>
               <label htmlFor="admin-login-pw" className="block text-xs text-[#9FB3D1] mb-1.5">
-                Admin Password
+                {isEgypt ? 'Egypt Admin Password' : 'Admin Password'}
               </label>
               <input
                 id="admin-login-pw"
@@ -943,6 +1037,27 @@ export default function AdminPanelView({
               />
             </div>
 
+            {(needsSetup || pinEnabled) && (
+              <div>
+                <label htmlFor="admin-login-pin" className="block text-xs text-[#9FB3D1] mb-1.5">
+                  {needsSetup
+                    ? 'Security PIN (Optional · 4–8 digits)'
+                    : 'Security PIN (Required)'}
+                </label>
+                <input
+                  id="admin-login-pin"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  required={Boolean(!needsSetup && pinEnabled)}
+                  value={loginPin}
+                  onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  placeholder={needsSetup ? 'e.g. 1234 (optional)' : 'Enter 4–8 digit PIN'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0D1628] border border-[#22324F] text-sm font-mono tracking-widest text-[#E6EEF8] placeholder:tracking-normal outline-none focus:border-[#22D3EE]"
+                />
+              </div>
+            )}
+
             {authError && (
               <div className="rounded-xl px-3 py-2 bg-[#F43F5E]/10 border border-[#F43F5E]/30 text-xs text-[#FB7185]">
                 {authError}
@@ -954,7 +1069,15 @@ export default function AdminPanelView({
               disabled={authBusy}
               className="w-full py-2.5 rounded-xl bg-[#22D3EE] hover:bg-[#06B6D4] disabled:opacity-60 text-[#04101D] font-bold text-sm cursor-pointer"
             >
-              {authBusy ? 'Verifying...' : needsSetup ? 'Claim Admin Access' : 'Enter Admin Panel'}
+              {authBusy
+                ? 'Verifying...'
+                : needsSetup
+                  ? isEgypt
+                    ? 'Claim Egypt Admin Access'
+                    : 'Claim Admin Access'
+                  : isEgypt
+                    ? 'Enter Egypt Admin Panel'
+                    : 'Enter Admin Panel'}
             </button>
           </form>
         </div>
@@ -1005,20 +1128,24 @@ export default function AdminPanelView({
         {id: 'TRADES', label: 'Trades', icon: TrendingUp},
       ],
     },
-    {
-      heading: 'Tasks & Rewards',
-      items: [
-        {
-          id: 'PAID_TASKS',
-          label: 'Paid Tasks',
-          icon: Award,
-          badge: overview?.stats.pendingPaidTasksCount || undefined,
-          urgent: true,
-        },
-        {id: 'YT_SALARY', label: 'YT Salary', icon: Youtube},
-        {id: 'TASK_RULES', label: 'Task Rules', icon: ListChecks},
-      ],
-    },
+    ...(!isEgypt
+      ? [
+          {
+            heading: 'Tasks & Rewards',
+            items: [
+              {
+                id: 'PAID_TASKS' as AdminSection,
+                label: 'Paid Tasks',
+                icon: Award,
+                badge: overview?.stats.pendingPaidTasksCount || undefined,
+                urgent: true,
+              },
+              {id: 'YT_SALARY' as AdminSection, label: 'YT Salary', icon: Youtube},
+              {id: 'TASK_RULES' as AdminSection, label: 'Task Rules', icon: ListChecks},
+            ],
+          },
+        ]
+      : []),
     {
       heading: 'Platform Controls',
       items: [
@@ -1086,7 +1213,7 @@ export default function AdminPanelView({
           </div>
         </div>
 
-        {isWithdraw && (
+        {isWithdraw && !isEgypt && (
           <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-2.5 text-[11px]">
             <div>
               <div className="text-[#7A90B0]">From YT Salary</div>
@@ -1102,6 +1229,14 @@ export default function AdminPanelView({
                 ${formatMoney(ytUsed + spotUsed)}
               </div>
             </div>
+          </div>
+        )}
+        {isWithdraw && isEgypt && (
+          <div className="flex items-center justify-between rounded-xl bg-[#0D1628] border border-[#1E2E4A] px-3 py-2 text-[11px]">
+            <span className="text-[#7A90B0]">Total Withdrawal Amount</span>
+            <span className="font-mono font-bold text-[#34D399]">
+              ${formatMoney(tx.amountUsdt)}
+            </span>
           </div>
         )}
 
@@ -1160,9 +1295,19 @@ export default function AdminPanelView({
       <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 border-r border-[#1E2E4A] bg-[#0B1220] p-4 gap-5">
         <div className="space-y-1 px-1">
           <div className="text-base font-extrabold tracking-tight text-[#E6EEF8]">
-            Anchorag<span className="text-[#22D3EE]">Admin</span>
+            {isEgypt ? (
+              <>
+                Egypt<span className="text-[#FCD34D]">Admin</span>
+              </>
+            ) : (
+              <>
+                Anchorag<span className="text-[#22D3EE]">Admin</span>
+              </>
+            )}
           </div>
-          <div className="text-[11px] text-[#7A90B0]">Fast Control Dashboard</div>
+          <div className="text-[11px] text-[#7A90B0]">
+            {isEgypt ? 'Egypt Country Dashboard' : 'Main Dashboard (USA)'}
+          </div>
         </div>
 
         <nav className="flex flex-col gap-4 flex-1 overflow-y-auto pr-0.5" aria-label="Admin sections">
@@ -1246,10 +1391,12 @@ export default function AdminPanelView({
               </button>
               <div className="min-w-0">
                 <h1 className="text-base lg:text-lg font-bold text-[#E6EEF8] truncate">
+                  {isEgypt ? 'Egypt · ' : ''}
                   {navItems.find((n) => n.id === section)?.label ?? 'Dashboard'}
                 </h1>
                 {overview && (
                   <div className="text-[11px] text-[#7A90B0] truncate">
+                    {isEgypt ? 'Region: Egypt · ' : 'Region: USA · '}
                     Trade Mode:{' '}
                     <span className="font-bold text-[#22D3EE]">
                       {overview.defaultTradeMode.replace('_', ' ')}
@@ -1370,7 +1517,9 @@ export default function AdminPanelView({
                       </div>
                     </button>
                     <div className="ac-card rounded-2xl p-4 space-y-1">
-                      <div className="text-[11px] font-semibold text-[#8EA4C4]">Total USDT + YT Salary</div>
+                      <div className="text-[11px] font-semibold text-[#8EA4C4]">
+                        {isEgypt ? 'Total USDT Balance' : 'Total USDT + YT Salary'}
+                      </div>
                       <div className="text-xl lg:text-2xl font-extrabold font-mono tabular-nums text-[#34D399] truncate">
                         ${formatMoney(overview.stats.totalUsdt)}
                       </div>
@@ -1407,20 +1556,283 @@ export default function AdminPanelView({
                     </div>
                   </div>
 
+                  {/* Dedicated Region-Locked Share Links */}
+                  <div
+                    className={`ac-card rounded-2xl p-4 space-y-3 border ${
+                      isEgypt ? 'border-[#F59E0B]/35' : 'border-[#22D3EE]/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Link2
+                          className={`w-4 h-4 ${isEgypt ? 'text-[#FCD34D]' : 'text-[#22D3EE]'}`}
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <div className="text-sm font-bold text-[#E6EEF8]">
+                            {isEgypt ? 'Egypt Portal Links & Code' : 'USA Portal Links & Code'}
+                          </div>
+                          <div className="text-[11px] text-[#7A90B0]">
+                            Auto-uses your live domain on Hostinger — strictly locked to {isEgypt ? 'Egypt' : 'USA'} data.
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#7A90B0]">
+                            User Link
+                          </div>
+                          <div className="text-xs font-mono text-[#E6EEF8] truncate" title={shareLinks.userUrl}>
+                            {shareLinks.userUrl}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <a
+                            href={shareLinks.userUrl}
+                            className="px-2 py-1.5 rounded-lg text-[11px] font-bold bg-[#162238] border border-[#22324F] text-[#E6EEF8] hover:border-[#22D3EE]/50"
+                          >
+                            Open
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyShare('user', shareLinks.userUrl)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+                              isEgypt
+                                ? 'bg-[#F59E0B]/15 text-[#FCD34D] hover:bg-[#F59E0B]/25'
+                                : 'bg-[#22D3EE]/15 text-[#22D3EE] hover:bg-[#22D3EE]/25'
+                            }`}
+                          >
+                            {copiedKey === 'user' ? (
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            <span>{copiedKey === 'user' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#7A90B0]">
+                            Admin Link
+                          </div>
+                          <div className="text-xs font-mono text-[#E6EEF8] truncate" title={shareLinks.adminUrl}>
+                            {shareLinks.adminUrl}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <a
+                            href={shareLinks.adminUrl}
+                            className="px-2 py-1.5 rounded-lg text-[11px] font-bold bg-[#162238] border border-[#22324F] text-[#E6EEF8] hover:border-[#22D3EE]/50"
+                          >
+                            Open
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyShare('admin', shareLinks.adminUrl)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+                              isEgypt
+                                ? 'bg-[#F59E0B]/15 text-[#FCD34D] hover:bg-[#F59E0B]/25'
+                                : 'bg-[#22D3EE]/15 text-[#22D3EE] hover:bg-[#22D3EE]/25'
+                            }`}
+                          >
+                            {copiedKey === 'admin' ? (
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            <span>{copiedKey === 'admin' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#7A90B0]">
+                            Default Invite Code
+                          </div>
+                          <div
+                            className={`text-xs font-mono font-bold truncate ${
+                              isEgypt ? 'text-[#FCD34D]' : 'text-[#22D3EE]'
+                            }`}
+                          >
+                            {defaultCode}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyShare('code', defaultCode)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+                            isEgypt
+                              ? 'bg-[#F59E0B]/15 text-[#FCD34D] hover:bg-[#F59E0B]/25'
+                              : 'bg-[#22D3EE]/15 text-[#22D3EE] hover:bg-[#22D3EE]/25'
+                          }`}
+                        >
+                          {copiedKey === 'code' ? (
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>{copiedKey === 'code' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Security PIN & Portal Access Code Control */}
+                  <div className="ac-card rounded-2xl p-4 space-y-3 border border-[#1E2E4A]">
+                    <div className="flex items-center gap-2">
+                      <Lock
+                        className={`w-4 h-4 ${isEgypt ? 'text-[#FCD34D]' : 'text-[#22D3EE]'}`}
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <div className="text-sm font-bold text-[#E6EEF8]">
+                          {isEgypt ? 'Egypt Security PIN & Access Code' : 'USA Security PIN & Access Code'}
+                        </div>
+                        <div className="text-[11px] text-[#7A90B0]">
+                          Protect this admin login with a PIN and optionally lock the {isEgypt ? '/egypt' : '/usa'} frontend with a code or PIN.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#E6EEF8]">Admin Login Security PIN</span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                              overview.security?.pinEnabled
+                                ? 'bg-[#10B981]/15 text-[#34D399]'
+                                : 'bg-[#64748B]/20 text-[#94A3B8]'
+                            }`}
+                          >
+                            {overview.security?.pinEnabled ? 'PIN ON' : 'OFF'}
+                          </span>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={8}
+                            value={newAdminPin}
+                            onChange={(e) => setNewAdminPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                            placeholder="4–8 digit PIN"
+                            className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8] outline-none focus:border-[#22D3EE]"
+                          />
+                          <button
+                            type="button"
+                            disabled={securityBusy || !newAdminPin.trim()}
+                            onClick={() =>
+                              handleUpdateSecurity(
+                                {adminPin: newAdminPin.trim()},
+                                `${isEgypt ? 'Egypt' : 'USA'} Admin Security PIN updated.`,
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[#22D3EE] text-[#04101D] font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            Save PIN
+                          </button>
+                          {overview.security?.pinEnabled && (
+                            <button
+                              type="button"
+                              disabled={securityBusy}
+                              onClick={() =>
+                                handleUpdateSecurity(
+                                  {adminPin: ''},
+                                  `${isEgypt ? 'Egypt' : 'USA'} Admin Security PIN removed.`,
+                                )
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F43F5E]/15 text-[#FB7185] font-bold cursor-pointer shrink-0"
+                            >
+                              Off
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#E6EEF8]">
+                            Frontend Portal Lock ({isEgypt ? '/egypt' : '/usa'})
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                              overview.security?.portalLockEnabled
+                                ? 'bg-[#10B981]/15 text-[#34D399]'
+                                : 'bg-[#64748B]/20 text-[#94A3B8]'
+                            }`}
+                          >
+                            {overview.security?.portalLockEnabled ? 'LOCKED' : 'OPEN'}
+                          </span>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="password"
+                            maxLength={20}
+                            value={newPortalCode}
+                            onChange={(e) => setNewPortalCode(e.target.value)}
+                            placeholder="Set code or PIN (4–20 chars)"
+                            className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8] outline-none focus:border-[#22D3EE]"
+                          />
+                          <button
+                            type="button"
+                            disabled={securityBusy || !newPortalCode.trim()}
+                            onClick={() =>
+                              handleUpdateSecurity(
+                                {portalCode: newPortalCode.trim()},
+                                `${isEgypt ? 'Egypt' : 'USA'} frontend security code/PIN enabled.`,
+                              )
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-[#04101D] font-bold cursor-pointer disabled:opacity-50 shrink-0 ${
+                              isEgypt ? 'bg-[#F59E0B]' : 'bg-[#22D3EE]'
+                            }`}
+                          >
+                            Save Code
+                          </button>
+                          {overview.security?.portalLockEnabled && (
+                            <button
+                              type="button"
+                              disabled={securityBusy}
+                              onClick={() =>
+                                handleUpdateSecurity(
+                                  {portalCode: ''},
+                                  `${isEgypt ? 'Egypt' : 'USA'} frontend lock disabled.`,
+                                )
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F43F5E]/15 text-[#FB7185] font-bold cursor-pointer shrink-0"
+                            >
+                              Off
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Pending Approvals Inbox */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
                       <h2 className="text-sm font-bold text-[#E6EEF8]">Pending Approvals Inbox</h2>
                       <span className="text-xs font-mono text-[#8EA4C4]">
-                        {pendingTransfers.length + pendingKycUsers.length + pendingPaidTasks.length} waiting
+                        {pendingTransfers.length +
+                          pendingKycUsers.length +
+                          (isEgypt ? 0 : pendingPaidTasks.length)}{' '}
+                        waiting
                       </span>
                     </div>
 
                     {pendingTransfers.length === 0 &&
                     pendingKycUsers.length === 0 &&
-                    pendingPaidTasks.length === 0 ? (
+                    (isEgypt || pendingPaidTasks.length === 0) ? (
                       <div className="ac-card rounded-2xl p-8 text-center text-xs text-[#7A90B0]">
-                        All clear — no pending deposits, withdrawals, KYC, or paid tasks right now.
+                        {isEgypt
+                          ? 'All clear — no pending deposits, withdrawals, or KYC right now.'
+                          : 'All clear — no pending deposits, withdrawals, KYC, or paid tasks right now.'}
                       </div>
                     ) : (
                       <div className="grid xl:grid-cols-2 gap-3">
@@ -1469,7 +1881,7 @@ export default function AdminPanelView({
                           </div>
                         ))}
 
-                        {pendingPaidTasks.map((u) => {
+                        {!isEgypt && pendingPaidTasks.map((u) => {
                           const pt = u.taskState.pendingPaidTask!;
                           return (
                             <div key={`pt-${u.id}`} className="ac-card rounded-2xl p-4 space-y-2.5 text-xs">
@@ -1542,31 +1954,35 @@ export default function AdminPanelView({
                           <Plus className="w-3.5 h-3.5" />
                           <span>Add User</span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={backupBusy}
-                          onClick={handleExportBackup}
-                          className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-semibold text-[#C6D5EA] inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Backup</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={backupBusy}
-                          onClick={() => restoreInputRef.current?.click()}
-                          className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-semibold text-[#C6D5EA] inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>Restore</span>
-                        </button>
-                        <input
-                          ref={restoreInputRef}
-                          type="file"
-                          accept="application/json,.json"
-                          className="hidden"
-                          onChange={handleRestoreFile}
-                        />
+                        {!isEgypt && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={backupBusy}
+                              onClick={handleExportBackup}
+                              className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-semibold text-[#C6D5EA] inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Backup</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={backupBusy}
+                              onClick={() => restoreInputRef.current?.click()}
+                              className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-semibold text-[#C6D5EA] inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Restore</span>
+                            </button>
+                            <input
+                              ref={restoreInputRef}
+                              type="file"
+                              accept="application/json,.json"
+                              className="hidden"
+                              onChange={handleRestoreFile}
+                            />
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -1600,7 +2016,9 @@ export default function AdminPanelView({
                   {showAddUser && (
                     <form onSubmit={handleCreateUser} className="ac-card rounded-2xl p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-[#22D3EE]">Create New Customer</h3>
+                        <h3 className="text-sm font-bold text-[#22D3EE]">
+                          {isEgypt ? 'Create New Egypt Customer (Country: Egypt)' : 'Create New Customer'}
+                        </h3>
                         <button
                           type="button"
                           onClick={() => setShowAddUser(false)}
@@ -1615,7 +2033,9 @@ export default function AdminPanelView({
                         <input placeholder="Phone" value={nuPhone} onChange={(e) => setNuPhone(e.target.value)} className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]" />
                         <input required minLength={6} type="password" placeholder="Password (6+ chars)" value={nuPass} onChange={(e) => setNuPass(e.target.value)} className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]" />
                         <input type="number" step="0.01" placeholder="USDT Balance" value={nuUsdt} onChange={(e) => setNuUsdt(e.target.value)} className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]" />
-                        <input type="number" step="0.01" placeholder="YT Salary" value={nuSalary} onChange={(e) => setNuSalary(e.target.value)} className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]" />
+                        {!isEgypt && (
+                          <input type="number" step="0.01" placeholder="YT Salary" value={nuSalary} onChange={(e) => setNuSalary(e.target.value)} className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]" />
+                        )}
                         <input type="number" placeholder="Level" value={nuLevel} onChange={(e) => setNuLevel(e.target.value)} className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] font-mono text-[#E6EEF8]" />
                         <select value={nuKyc} onChange={(e) => setNuKyc(e.target.value as KycStatus)} className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-[#E6EEF8]">
                           <option value="NOT_SUBMITTED">KYC: None</option>
@@ -1676,30 +2096,40 @@ export default function AdminPanelView({
                               </div>
                             </div>
 
-                            {/* Clear Auto-Plus Withdrawal Equation */}
-                            <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-2.5 text-[11px]">
-                              <div>
-                                <div className="text-[#7A90B0]">YT Salary</div>
-                                <div className="font-mono font-bold text-[#FBBF24]">
-                                  ${formatMoney(ytSal)}
+                            {isEgypt ? (
+                              <div className="flex items-center justify-between rounded-xl bg-[#0D1628] border border-[#1E2E4A] px-3 py-2 text-[11px]">
+                                <span className="text-[#7A90B0]">Total Withdrawal Balance</span>
+                                <span className="font-mono font-bold text-[#34D399]">
+                                  ${formatMoney(spotUsdt)} USDT
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-2.5 text-[11px]">
+                                <div>
+                                  <div className="text-[#7A90B0]">YT Salary</div>
+                                  <div className="font-mono font-bold text-[#FBBF24]">
+                                    ${formatMoney(ytSal)}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[#7A90B0]">Withdrawal Amt</div>
+                                  <div className="font-mono font-bold text-[#22D3EE]">
+                                    ${formatMoney(spotUsdt)}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[#7A90B0]">Total Withdrawal</div>
+                                  <div className="font-mono font-bold text-[#34D399]">
+                                    ${formatMoney(totalWithdraw)}
+                                  </div>
                                 </div>
                               </div>
-                              <div>
-                                <div className="text-[#7A90B0]">Withdrawal Amt</div>
-                                <div className="font-mono font-bold text-[#22D3EE]">
-                                  ${formatMoney(spotUsdt)}
-                                </div>
-                              </div>
-                              <div>
-                                <div className="text-[#7A90B0]">Total Withdrawal</div>
-                                <div className="font-mono font-bold text-[#34D399]">
-                                  ${formatMoney(totalWithdraw)}
-                                </div>
-                              </div>
-                            </div>
+                            )}
 
                             <div className="text-[11px] text-[#7A90B0] flex flex-wrap gap-x-3 gap-y-0.5">
-                              <span>Tasks today: {u.taskState?.completedCount ?? 0}/{overview.taskConfig.dailyTaskLimit}</span>
+                              {!isEgypt && (
+                                <span>Tasks today: {u.taskState?.completedCount ?? 0}/{overview.taskConfig.dailyTaskLimit}</span>
+                              )}
                               <span>Trades: {u.orders.length}</span>
                               <span>Tx: {u.transactions.length}</span>
                               <span>Mining: {u.subscriptions.length}</span>
@@ -2332,6 +2762,7 @@ export default function AdminPanelView({
               {/* 7. PLATFORM CONTROLS (INDIVIDUAL SIDEBAR SECTIONS) */}
               {activeSettingsTab && (
                 <AdminSettingsTabs
+                  panel={panel}
                   adminToken={adminToken}
                   overview={overview}
                   syncAll={syncAll}
@@ -2417,38 +2848,47 @@ export default function AdminPanelView({
               </label>
             </div>
 
-            {/* YT Salary + Withdrawal Auto-Plus Preview */}
-            <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-3 space-y-2 text-xs">
-              <div className="grid sm:grid-cols-3 gap-2">
-                <label className="space-y-1">
-                  <span className="text-[#FBBF24] font-semibold">YT Task Salary ($)</span>
-                  <input type="number" step="0.01" value={euSalary} onChange={(e) => setEuSalary(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]" />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[#22D3EE] font-semibold">Withdrawal Amt (USDT)</span>
+            {/* Balance & (USA only) YT Salary + Task Rules */}
+            {isEgypt ? (
+              <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-3 text-xs">
+                <label className="space-y-1 block">
+                  <span className="text-[#22D3EE] font-semibold">USDT Balance (Total Withdrawal)</span>
                   <input type="number" step="0.01" value={euBalances.USDT ?? '0'} onChange={(e) => setEuBalances((p) => ({...p, USDT: e.target.value}))} className="w-full px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]" />
                 </label>
-                <div className="space-y-1">
-                  <span className="text-[#34D399] font-semibold">Total Withdrawal</span>
-                  <div className="px-2.5 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 font-mono font-bold text-[#34D399]">
-                    ${formatMoney((Number(euSalary) || 0) + (Number(euBalances.USDT) || 0))}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-3 space-y-2 text-xs">
+                <div className="grid sm:grid-cols-3 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[#FBBF24] font-semibold">YT Task Salary ($)</span>
+                    <input type="number" step="0.01" value={euSalary} onChange={(e) => setEuSalary(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#22D3EE] font-semibold">Withdrawal Amt (USDT)</span>
+                    <input type="number" step="0.01" value={euBalances.USDT ?? '0'} onChange={(e) => setEuBalances((p) => ({...p, USDT: e.target.value}))} className="w-full px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]" />
+                  </label>
+                  <div className="space-y-1">
+                    <span className="text-[#34D399] font-semibold">Total Withdrawal</span>
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 font-mono font-bold text-[#34D399]">
+                      ${formatMoney((Number(euSalary) || 0) + (Number(euBalances.USDT) || 0))}
+                    </div>
                   </div>
                 </div>
+                <div className="grid sm:grid-cols-2 gap-2 pt-1">
+                  <input placeholder="Custom Paid Task Amount (optional)" value={euCustomPaidAmt} onChange={(e) => setEuCustomPaidAmt(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]" />
+                  <select value={euCustomPaidPct} onChange={(e) => setEuCustomPaidPct(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]">
+                    <option value="">Custom Profit % (default by level)</option>
+                    {ALLOWED_PROFIT_TIERS.map((tier) => (
+                      <option key={tier} value={String(tier)}>{tier}%</option>
+                    ))}
+                  </select>
+                </div>
+                <label className="inline-flex items-center gap-2 text-[#C6D5EA] cursor-pointer pt-1">
+                  <input type="checkbox" checked={euResetTasks} onChange={(e) => setEuResetTasks(e.target.checked)} />
+                  <span>Reset today&apos;s daily task count to 0</span>
+                </label>
               </div>
-              <div className="grid sm:grid-cols-2 gap-2 pt-1">
-                <input placeholder="Custom Paid Task Amount (optional)" value={euCustomPaidAmt} onChange={(e) => setEuCustomPaidAmt(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]" />
-                <select value={euCustomPaidPct} onChange={(e) => setEuCustomPaidPct(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-[#080E1A] border border-[#22324F] font-mono text-[#E6EEF8]">
-                  <option value="">Custom Profit % (default by level)</option>
-                  {ALLOWED_PROFIT_TIERS.map((tier) => (
-                    <option key={tier} value={String(tier)}>{tier}%</option>
-                  ))}
-                </select>
-              </div>
-              <label className="inline-flex items-center gap-2 text-[#C6D5EA] cursor-pointer pt-1">
-                <input type="checkbox" checked={euResetTasks} onChange={(e) => setEuResetTasks(e.target.checked)} />
-                <span>Reset today&apos;s daily task count to 0</span>
-              </label>
-            </div>
+            )}
 
             <div className="space-y-2">
               <div className="text-xs font-bold text-[#9FB3D1]">All Coin Balances</div>

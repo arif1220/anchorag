@@ -58,6 +58,7 @@ interface WalletsViewProps {
   onNeedSignIn: () => void;
   onGoToKyc: () => void;
   onOpenSupport: () => void;
+  hideYtSalary?: boolean;
 }
 
 export default function WalletsView({
@@ -75,6 +76,7 @@ export default function WalletsView({
   onNeedSignIn,
   onGoToKyc,
   onOpenSupport,
+  hideYtSalary = false,
 }: WalletsViewProps) {
   const [mode, setMode] = useState<'overview' | 'deposit' | 'withdraw' | 'convert'>(initialMode);
   const [selectedAsset, setSelectedAsset] = useState<string>('USDT');
@@ -116,7 +118,7 @@ export default function WalletsView({
   }, [markets, balances]);
 
   const btcPrice = markets.find((m) => m.symbol === 'BTCUSDT')?.lastPrice ?? 43000;
-  const youtubeSalaryUsdt = user?.youtubeSalaryUsdt ?? 0;
+  const youtubeSalaryUsdt = hideYtSalary ? 0 : (user?.youtubeSalaryUsdt ?? 0);
 
   const totalUsdValue = useMemo(() => {
     const spotSum = assetList.reduce((sum, row) => sum + row.amount * row.priceUsd, 0);
@@ -974,7 +976,7 @@ export default function WalletsView({
                       <div className="text-[10px] font-mono text-[#7A90B0] truncate max-w-[190px]">
                         {tx.reference}
                       </div>
-                      {tx.type === 'WITHDRAW' && tx.asset === 'USDT' && (
+                      {!hideYtSalary && tx.type === 'WITHDRAW' && tx.asset === 'USDT' && (
                         <div className="text-[10px] font-mono text-[#22D3EE]">
                           YT ${(tx.fromSalaryUsdt ?? 0).toFixed(2)} + Spot $
                           {(tx.fromSpotUsdt ?? 0).toFixed(2)} = ${tx.assetAmount.toFixed(2)}

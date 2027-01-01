@@ -11,6 +11,8 @@ interface HomeViewProps {
   markets: MarketPair[];
   user: UserSession | null;
   taskConfig: TaskSystemConfig;
+  hideTasks?: boolean;
+  showCountryPortals?: boolean;
   onSelectPair: (symbol: string) => void;
   onQuickWallet: (mode: 'deposit' | 'withdraw') => void;
   onQuickFeature: (section: FeatureSection) => void;
@@ -21,6 +23,8 @@ export default function HomeView({
   markets,
   user,
   taskConfig,
+  hideTasks = false,
+  showCountryPortals = false,
   onSelectPair,
   onQuickWallet,
   onQuickFeature,
@@ -33,7 +37,66 @@ export default function HomeView({
   const ytSalary = user?.youtubeSalaryUsdt ?? 0;
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="space-y-4 pb-6">
+      {showCountryPortals && (
+        <section
+          aria-label="Country portals and admin panels"
+          className="rounded-2xl border border-[#22324F] bg-[#0D1628] p-3 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold tracking-wider text-[#E6EEF8] uppercase">
+              USA &amp; Egypt Portals
+            </span>
+            <span className="text-[10px] text-[#8EA4C4]">Separate locked links</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl border border-[#22D3EE]/35 bg-[#0B1220] p-2.5 space-y-2">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-[#22D3EE]">USA Portal</div>
+                <div className="text-[10px] font-mono text-[#8EA4C4]">ANCHORAG2026</div>
+                <div className="text-[10px] text-[#687FA0]">Tasks &amp; YT Salary ON</div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <a
+                  href="/usa"
+                  className="py-1.5 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-[10px] font-bold text-center transition-colors"
+                >
+                  Open
+                </a>
+                <a
+                  href="/usa/admin"
+                  className="py-1.5 rounded-lg bg-[#162238] border border-[#22D3EE]/45 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-[10px] font-bold text-center transition-colors"
+                >
+                  Admin
+                </a>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#F59E0B]/40 bg-[#0B1220] p-2.5 space-y-2">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-[#FCD34D]">Egypt Portal</div>
+                <div className="text-[10px] font-mono text-[#8EA4C4]">EGYPT2026</div>
+                <div className="text-[10px] text-[#687FA0]">No Tasks / No YT</div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <a
+                  href="/egypt"
+                  className="py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#04101D] text-[10px] font-bold text-center transition-colors"
+                >
+                  Open
+                </a>
+                <a
+                  href="/egypt/admin"
+                  className="py-1.5 rounded-lg bg-[#162238] border border-[#F59E0B]/45 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-[10px] font-bold text-center transition-colors"
+                >
+                  Admin
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 2-Slide Interactive 3D Hero Card */}
       <section
         aria-label="Featured AnchoragCoin overview"
@@ -152,33 +215,35 @@ export default function HomeView({
         </button>
       </section>
 
-      {/* Daily Tasks & YouTube Task Salary Card */}
-      <button
-        type="button"
-        onClick={onOpenTasks}
-        className="w-full ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:border-[#22D3EE]/60 transition-colors cursor-pointer text-left"
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 rounded-xl bg-[#22D3EE]/15 border border-[#22D3EE]/40 flex items-center justify-center text-[#22D3EE] shrink-0">
-            <ListChecks className="w-5 h-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-[#E6EEF8] truncate">
-              Daily Tasks ({completedTasks}/{dailyLimit}) · Paid Every 4th Task
-            </div>
-            <div className="text-[11px] text-[#8EA4C4] truncate">
-              YouTube Salary:{' '}
-              <span className="font-mono text-[#10B981] font-semibold">
-                ${ytSalary.toFixed(2)} USDT
-              </span>{' '}
-              · 3 Reviews + 1 Paid Task
+      {/* Daily Tasks & YouTube Task Salary Card (USA only) */}
+      {!hideTasks && (
+        <button
+          type="button"
+          onClick={onOpenTasks}
+          className="w-full ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3 hover:border-[#22D3EE]/60 transition-colors cursor-pointer text-left"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-[#22D3EE]/15 border border-[#22D3EE]/40 flex items-center justify-center text-[#22D3EE] shrink-0">
+              <ListChecks className="w-5 h-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#E6EEF8] truncate">
+                Daily Tasks ({completedTasks}/{dailyLimit}) · Paid Every 4th Task
+              </div>
+              <div className="text-[11px] text-[#8EA4C4] truncate">
+                YouTube Salary:{' '}
+                <span className="font-mono text-[#10B981] font-semibold">
+                  ${ytSalary.toFixed(2)} USDT
+                </span>{' '}
+                · 3 Reviews + 1 Paid Task
+              </div>
             </div>
           </div>
-        </div>
-        <span className="px-3 py-1.5 rounded-lg bg-[#22D3EE] text-[#04101D] text-[11px] font-bold shrink-0">
-          Start
-        </span>
-      </button>
+          <span className="px-3 py-1.5 rounded-lg bg-[#22D3EE] text-[#04101D] text-[11px] font-bold shrink-0">
+            Start
+          </span>
+        </button>
+      )}
 
       {/* Top 3 Highlighted Ticker Strip */}
       <section

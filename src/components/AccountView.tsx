@@ -52,6 +52,8 @@ type AccountSubView =
 
 interface AccountViewProps {
   user: UserSession | null;
+  portalRegion?: 'USA' | 'Egypt';
+  showCountryPortals?: boolean;
   markets: MarketPair[];
   supportConfig: SupportConfig;
   onBackHome: () => void;
@@ -62,6 +64,7 @@ interface AccountViewProps {
     phone: string;
     password: string;
     referralCode: string;
+    region: 'USA' | 'Egypt';
   }) => Promise<void>;
   onSubmitKyc: (kyc: {
     fullName: string;
@@ -82,6 +85,7 @@ interface AccountViewProps {
   onOpenInstall: () => void;
   isInstalled?: boolean;
   onOpenAdmin: () => void;
+  onOpenEgyptAdmin: () => void;
   onOpenTasks: () => void;
 }
 
@@ -101,6 +105,8 @@ const SUBVIEW_TITLES: Record<AccountSubView, string> = {
 
 export default function AccountView({
   user,
+  portalRegion = 'USA',
+  showCountryPortals = false,
   markets,
   supportConfig,
   onBackHome,
@@ -117,6 +123,7 @@ export default function AccountView({
   onOpenInstall,
   isInstalled = false,
   onOpenAdmin,
+  onOpenEgyptAdmin,
   onOpenTasks,
 }: AccountViewProps) {
   const [subView, setSubView] = useState<AccountSubView>('menu');
@@ -135,9 +142,13 @@ export default function AccountView({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [copiedTg, setCopiedTg] = useState(false);
 
+  const isEgyptPortal = portalRegion === 'Egypt';
+
   // KYC form state
   const [kycFullName, setKycFullName] = useState(user?.kyc?.fullName ?? '');
-  const [kycCountry, setKycCountry] = useState(user?.kyc?.country ?? '');
+  const [kycCountry, setKycCountry] = useState(
+    user?.kyc?.country ?? (isEgyptPortal ? 'Egypt' : ''),
+  );
   const [kycDocType, setKycDocType] = useState<KycData['documentType']>(
     user?.kyc?.documentType ?? 'National ID',
   );
@@ -150,7 +161,7 @@ export default function AccountView({
   const [kycBusy, setKycBusy] = useState(false);
 
   // Preferences state
-  const [prefRegion, setPrefRegion] = useState('USA');
+  const [prefRegion, setPrefRegion] = useState(isEgyptPortal ? 'Egypt' : 'USA');
   const [prefLang, setPrefLang] = useState('English');
   const [prefNotice, setPrefNotice] = useState<string | null>(null);
 
@@ -180,8 +191,8 @@ export default function AccountView({
       const p = markets.find((m) => m.base === asset)?.lastPrice ?? 0;
       return sum + qty * p;
     }, 0);
-    return spotVal + (user.youtubeSalaryUsdt ?? 0);
-  }, [user, markets]);
+    return spotVal + (isEgyptPortal ? 0 : (user.youtubeSalaryUsdt ?? 0));
+  }, [user, markets, isEgyptPortal]);
 
   const unreadCount = useMemo(
     () => (user?.notifications ?? []).filter((n) => !n.read).length,
@@ -233,6 +244,7 @@ export default function AccountView({
           phone: phone.trim(),
           password,
           referralCode: referralCode.trim().toUpperCase(),
+          region: portalRegion,
         });
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Registration failed.');
@@ -391,11 +403,17 @@ export default function AccountView({
     return (
       <div className="space-y-4 pb-6">
         <section className="ac-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h1 className="text-sm font-bold tracking-wider text-[#E6EEF8]">
-              ANCHORAGCOIN ACCOUNT
+              {isEgyptPortal ? 'ANCHORAGCOIN EGYPT' : 'ANCHORAGCOIN ACCOUNT'}
             </h1>
-            <span className="text-[11px] font-semibold text-[#8EA4C4]">EN · GLOBAL</span>
+            <span
+              className={`text-[11px] font-semibold ${
+                isEgyptPortal ? 'text-[#FCD34D]' : 'text-[#8EA4C4]'
+              }`}
+            >
+              {isEgyptPortal ? 'EN · EGYPT' : 'EN · USA'}
+            </span>
           </div>
 
           <div className="grid grid-cols-2 rounded-xl bg-[#0D1628] border border-[#1E2E4A] p-0.5">
@@ -455,22 +473,33 @@ export default function AccountView({
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+1 555 234 5678"
+                    placeholder={isEgyptPortal ? '+20 100 234 5678' : '+1 555 234 5678'}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#0D1628] border border-[#22324F] text-sm font-mono text-[#E6EEF8] placeholder:text-[#687FA0] focus:outline-none focus:border-[#22D3EE]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label htmlFor="auth-referral" className="text-[11px] font-semibold text-[#22D3EE]">
-                    Referral Code (Required)
+                  <label
+                    htmlFor="auth-referral"
+                    className={`text-[11px] font-semibold ${
+                      isEgyptPortal ? 'text-[#FCD34D]' : 'text-[#22D3EE]'
+                    }`}
+                  >
+                    {isEgyptPortal
+                      ? 'Egypt Referral Code (Required)'
+                      : 'USA Referral Code (Required)'}
                   </label>
                   <input
                     id="auth-referral"
                     type="text"
                     value={referralCode}
                     onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                    placeholder="Enter referral code"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0D1628] border border-[#22D3EE]/40 text-sm font-mono uppercase text-[#E6EEF8] placeholder:text-[#687FA0] focus:outline-none focus:border-[#22D3EE]"
+                    placeholder={isEgyptPortal ? 'Enter Egypt code (e.g. EGYPT2026)' : 'Enter USA code (e.g. ANCHORAG2026)'}
+                    className={`w-full px-3.5 py-2.5 rounded-xl bg-[#0D1628] border text-sm font-mono uppercase text-[#E6EEF8] placeholder:text-[#687FA0] focus:outline-none ${
+                      isEgyptPortal
+                        ? 'border-[#F59E0B]/40 focus:border-[#F59E0B]'
+                        : 'border-[#22D3EE]/40 focus:border-[#22D3EE]'
+                    }`}
                   />
                 </div>
               </>
@@ -520,22 +549,72 @@ export default function AccountView({
           </form>
         </section>
 
-        <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-xs font-bold tracking-wider text-[#E6EEF8]">ADMIN PANEL</div>
-            <p className="text-[11px] text-[#8EA4C4]">
-              Manage users, win/loss trades, KYC, coins, and referrals
-            </p>
+        {isEgyptPortal ? (
+          <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3 border border-[#F59E0B]/30">
+            <div className="space-y-1">
+              <div className="text-xs font-bold tracking-wider text-[#FCD34D]">
+                EGYPT ADMIN PANEL
+              </div>
+              <p className="text-[11px] text-[#8EA4C4]">
+                Dedicated panel for Egypt country users, KYC, trades, and payouts
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenEgyptAdmin}
+              className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Egypt Admin</span>
+            </button>
+          </section>
+        ) : (
+          <div className="space-y-3">
+            <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-bold tracking-wider text-[#E6EEF8]">ADMIN PANEL (USA)</div>
+                <p className="text-[11px] text-[#8EA4C4]">
+                  Manage USA users, win/loss trades, KYC, coins, and referrals
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#22D3EE]/50 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Open Admin</span>
+              </button>
+            </section>
+
+            {showCountryPortals && (
+              <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3 border border-[#F59E0B]/35">
+                <div className="space-y-1">
+                  <div className="text-xs font-bold tracking-wider text-[#FCD34D]">
+                    EGYPT PORTAL &amp; ADMIN
+                  </div>
+                  <p className="text-[11px] text-[#8EA4C4]">
+                    Separate Egypt app (/egypt) &amp; Admin (/egypt/admin) — No Tasks / No YT Salary
+                  </p>
+                </div>
+                <div className="flex flex-col gap-1.5 shrink-0">
+                  <a
+                    href="/egypt"
+                    className="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#04101D] text-[11px] font-bold text-center"
+                  >
+                    Open Egypt
+                  </a>
+                  <a
+                    href="/egypt/admin"
+                    className="px-3 py-1.5 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-[11px] font-bold text-center"
+                  >
+                    Egypt Admin
+                  </a>
+                </div>
+              </section>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#22D3EE]/50 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Open Admin</span>
-          </button>
-        </section>
+        )}
 
         {!isInstalled && (
           <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3">
@@ -588,7 +667,15 @@ export default function AccountView({
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         </button>
         <h1 className="text-xs font-bold tracking-wider text-[#E6EEF8]">
-          {SUBVIEW_TITLES[subView]}
+          {subView === 'about'
+            ? isEgyptPortal
+              ? 'ABOUT US (EGYPT)'
+              : 'ABOUT US (USA)'
+            : subView === 'msb'
+              ? isEgyptPortal
+                ? 'EGYPT COMPLIANCE'
+                : 'USA MSB APPROVAL'
+              : SUBVIEW_TITLES[subView]}
         </h1>
         <button
           type="button"
@@ -628,11 +715,13 @@ export default function AccountView({
                   {(user.balances.BTC ?? 0).toFixed(4)} BTC (≈ ${formatCryptoPrice(totalUsdValue)})
                 </div>
 
-                <div className="text-[10px] font-mono tabular-nums text-[#10B981]">
-                  YT SALARY: ${(user.youtubeSalaryUsdt ?? 0).toFixed(2)} · WITHDRAWAL AMT: $
-                  {(user.balances.USDT ?? 0).toFixed(2)} · TOTAL WITHDRAWAL: $
-                  {((user.balances.USDT ?? 0) + (user.youtubeSalaryUsdt ?? 0)).toFixed(2)} USDT
-                </div>
+                {!isEgyptPortal && (
+                  <div className="text-[10px] font-mono tabular-nums text-[#10B981]">
+                    YT SALARY: ${(user.youtubeSalaryUsdt ?? 0).toFixed(2)} · WITHDRAWAL AMT: $
+                    {(user.balances.USDT ?? 0).toFixed(2)} · TOTAL WITHDRAWAL: $
+                    {((user.balances.USDT ?? 0) + (user.youtubeSalaryUsdt ?? 0)).toFixed(2)} USDT
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between pt-0.5 text-[11px] font-mono">
                   <button
@@ -685,24 +774,26 @@ export default function AccountView({
             </section>
           )}
 
-          {/* Menu Group 1: Daily Tasks, Verifications & Trade History */}
+          {/* Menu Group 1: Daily Tasks (USA only), Verifications & Trade History */}
           <div className="ac-card rounded-2xl divide-y divide-[#182640] overflow-hidden">
-            <button
-              type="button"
-              onClick={onOpenTasks}
-              className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-[#162238] cursor-pointer text-left"
-            >
-              <span className="inline-flex items-center gap-3 text-xs font-semibold text-[#E6EEF8]">
-                <ListChecks className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
-                <span>DAILY TASKS &amp; YT SALARY</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono">
-                <span className="text-[#10B981]">
-                  {user.taskState?.completedCount ?? 0}/25
+            {!isEgyptPortal && (
+              <button
+                type="button"
+                onClick={onOpenTasks}
+                className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-[#162238] cursor-pointer text-left"
+              >
+                <span className="inline-flex items-center gap-3 text-xs font-semibold text-[#E6EEF8]">
+                  <ListChecks className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
+                  <span>DAILY TASKS &amp; YT SALARY</span>
                 </span>
-                <ChevronRight className="w-4 h-4 text-[#687FA0]" aria-hidden="true" />
-              </span>
-            </button>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono">
+                  <span className="text-[#10B981]">
+                    {user.taskState?.completedCount ?? 0}/25
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#687FA0]" aria-hidden="true" />
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -832,7 +923,7 @@ export default function AccountView({
             >
               <span className="inline-flex items-center gap-3 text-xs font-semibold text-[#E6EEF8]">
                 <Building2 className="w-4 h-4 text-[#8EA4C4]" aria-hidden="true" />
-                <span>ABOUT US (USA)</span>
+                <span>{isEgyptPortal ? 'ABOUT US (EGYPT)' : 'ABOUT US (USA)'}</span>
               </span>
               <ChevronRight className="w-4 h-4 text-[#687FA0]" aria-hidden="true" />
             </button>
@@ -844,29 +935,75 @@ export default function AccountView({
             >
               <span className="inline-flex items-center gap-3 text-xs font-semibold text-[#E6EEF8]">
                 <BadgeCheck className="w-4 h-4 text-[#22D3EE]" aria-hidden="true" />
-                <span>USA MSB APPROVAL</span>
+                <span>{isEgyptPortal ? 'EGYPT COMPLIANCE' : 'USA MSB APPROVAL'}</span>
               </span>
               <ChevronRight className="w-4 h-4 text-[#687FA0]" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Admin Panel Access */}
-          <div className="ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-bold text-[#E6EEF8]">ADMIN CONTROL PANEL</div>
-              <div className="text-[10px] text-[#8EA4C4]">
-                Win/Loss control, KYC approvals, user &amp; coin CRUD
+          {/* Region-Locked Admin Panel Access */}
+          {isEgyptPortal ? (
+            <div className="ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3 border border-[#F59E0B]/30">
+              <div>
+                <div className="text-xs font-bold text-[#FCD34D]">EGYPT ADMIN PANEL</div>
+                <div className="text-[10px] text-[#8EA4C4]">
+                  Egypt country users, KYC, trades &amp; payouts
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={onOpenEgyptAdmin}
+                className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Egypt Admin</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#22D3EE]/50 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Open Admin</span>
-            </button>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-[#E6EEF8]">ADMIN CONTROL PANEL (USA)</div>
+                  <div className="text-[10px] text-[#8EA4C4]">
+                    USA users, Win/Loss control, KYC approvals &amp; coin CRUD
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#22D3EE]/50 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Open Admin</span>
+                </button>
+              </div>
+
+              {showCountryPortals && (
+                <div className="ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3 border border-[#F59E0B]/35">
+                  <div>
+                    <div className="text-xs font-bold text-[#FCD34D]">EGYPT PORTAL &amp; ADMIN</div>
+                    <div className="text-[10px] text-[#8EA4C4]">
+                      Open /egypt or /egypt/admin — No Tasks / No YT Salary
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <a
+                      href="/egypt"
+                      className="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#04101D] text-[11px] font-bold"
+                    >
+                      Egypt
+                    </a>
+                    <a
+                      href="/egypt/admin"
+                      className="px-3 py-1.5 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-[11px] font-bold"
+                    >
+                      Admin
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Sign Out */}
           <button
@@ -1199,7 +1336,11 @@ export default function AccountView({
               onChange={(e) => setPrefRegion(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs text-[#E6EEF8]"
             >
-              <option value="USA">USA</option>
+              {isEgyptPortal ? (
+                <option value="Egypt">Egypt</option>
+              ) : (
+                <option value="USA">USA</option>
+              )}
             </select>
           </div>
           {prefNotice && <p className="text-xs text-[#34D399]">{prefNotice}</p>}
@@ -1482,13 +1623,18 @@ export default function AccountView({
         </section>
       )}
 
-      {/* SUBVIEW 9: ABOUT US (USA) */}
+      {/* SUBVIEW 9: ABOUT US */}
       {subView === 'about' && (
         <section className="ac-card rounded-2xl p-5 space-y-3 text-xs text-[#9FB3D1] leading-relaxed">
-          <h2 className="text-sm font-bold text-[#E6EEF8]">AnchoragCoin Digital Mining &amp; Custody (USA)</h2>
+          <h2 className="text-sm font-bold text-[#E6EEF8]">
+            {isEgyptPortal
+              ? 'AnchoragCoin Digital Mining & Custody (Egypt)'
+              : 'AnchoragCoin Digital Mining & Custody (USA)'}
+          </h2>
           <p>
-            AnchoragCoin operates hydro-cooled SHA-256 cloud mining clusters and multi-asset spot
-            liquidity infrastructure across North America and Northern Europe.
+            {isEgyptPortal
+              ? 'AnchoragCoin Egypt serves members across Egypt with cloud hashrate contracts, daily tasks, YouTube Task Salary payouts, and real-time multi-asset spot trading.'
+              : 'AnchoragCoin operates hydro-cooled SHA-256 cloud mining clusters and multi-asset spot liquidity infrastructure across North America and Northern Europe.'}
           </p>
           <p>
             Client reserves are segregated in multi-signature cold storage with 24/7 institutional
@@ -1497,24 +1643,32 @@ export default function AccountView({
         </section>
       )}
 
-      {/* SUBVIEW 10: USA MSB APPROVAL */}
+      {/* SUBVIEW 10: COMPLIANCE / MSB APPROVAL */}
       {subView === 'msb' && (
         <section className="ac-card rounded-2xl p-5 space-y-3 text-xs">
           <div className="flex items-center gap-2 text-[#10B981] font-bold">
             <BadgeCheck className="w-5 h-5" />
-            <span>FinCEN MSB Registered Entity (USA)</span>
+            <span>
+              {isEgyptPortal
+                ? 'AnchoragCoin Egypt Verified Operations'
+                : 'FinCEN MSB Registered Entity (USA)'}
+            </span>
           </div>
           <div className="p-3.5 rounded-xl bg-[#0D1628] border border-[#1E2E4A] space-y-1.5 font-mono text-[11px]">
             <div className="flex justify-between">
               <span className="text-[#7A90B0]">Entity Name</span>
-              <span className="text-[#E6EEF8]">AnchoragCoin Holdings LLC</span>
+              <span className="text-[#E6EEF8]">
+                {isEgyptPortal ? 'AnchoragCoin Egypt Desk' : 'AnchoragCoin Holdings LLC'}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#7A90B0]">Jurisdiction</span>
-              <span className="text-[#E6EEF8]">United States (FinCEN)</span>
+              <span className="text-[#E6EEF8]">
+                {isEgyptPortal ? 'Egypt (Regional Desk)' : 'United States (FinCEN)'}
+              </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#7A90B0]">MSB Status</span>
+              <span className="text-[#7A90B0]">Status</span>
               <span className="text-[#10B981]">ACTIVE &amp; VERIFIED</span>
             </div>
           </div>

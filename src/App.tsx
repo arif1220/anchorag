@@ -3,6 +3,7 @@ import {lazy, Suspense, useCallback, useEffect, useMemo, useState} from 'react';
 import BottomNav from './components/BottomNav';
 import HeaderBar from './components/HeaderBar';
 import HomeView from './components/HomeView';
+import PortalLockGate from './components/PortalLockGate';
 import {usePWAInstall} from './hooks/usePWAInstall';
 import {
   DEPOSIT_NETWORKS,
@@ -22,6 +23,11 @@ import {
   WalletBalances,
 } from './types/app';
 import {ApiError, apiFetch} from './utils/apiClient';
+import {
+  getPortalStorageKeys,
+  resolvePortalFromLocation,
+  type PortalRegion,
+} from './utils/portalRegion';
 import {DEFAULT_TASK_CONFIG, TaskSystemConfig} from './utils/taskRules';
 import {TimeframeOption, TradeSide} from './utils/tradingMath';
 
@@ -35,11 +41,9 @@ const TasksView = lazy(() => import('./components/TasksView'));
 const TradeView = lazy(() => import('./components/TradeView'));
 const WalletsView = lazy(() => import('./components/WalletsView'));
 
-const LS_USER_TOKEN = 'ac_user_token_v1';
-const LS_ADMIN_TOKEN = 'ac_admin_token_v1';
-const LS_USER_CACHE = 'ac_user_cache_v1';
-const LS_ACTIVE_TAB = 'ac_active_tab_v1';
-const VALID_TABS: NavTab[] = ['home', 'market', 'trade', 'features', 'wallets', 'account', 'admin', 'tasks'];
+const LEGACY_USA_USER_TOKEN = 'ac_user_token_v1';
+const LEGACY_USA_USER_CACHE = 'ac_user_cache_v1';
+const VALID_TABS: NavTab[] = ['home', 'market', 'trade', 'features', 'wallets', 'account', 'admin', 'admin_egypt', 'tasks'];
 
 function readStorage(key: string): string | null {
   try {
@@ -58,9 +62,10 @@ function writeStorage(key: string, value: string | null): void {
   }
 }
 
-function readCachedUser(): UserSession | null {
+function readCachedUser(cacheKey: string, allowLegacyUsa: boolean): UserSession | null {
   try {
-    const raw = readStorage(LS_USER_CACHE);
+    const raw =
+      readStorage(cacheKey) ?? (allowLegacyUsa ? readStorage(LEGACY_USA_USER_CACHE) : null);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as UserSession;
     return parsed && typeof parsed.id === 'string' ? parsed : null;
@@ -69,9 +74,10 @@ function readCachedUser(): UserSession | null {
   }
 }
 
-function cacheUserSlim(u: UserSession | null): void {
+function cacheUserSlim(cacheKey: string, u: UserSession | null, clearLegacyUsa: boolean): void {
   if (!u) {
-    writeStorage(LS_USER_CACHE, null);
+    writeStorage(cacheKey, null);
+    if (clearLegacyUsa) writeStorage(LEGACY_USA_USER_CACHE, null);
     return;
   }
   try {
@@ -83,7 +89,7 @@ function cacheUserSlim(u: UserSession | null): void {
         : null,
       transactions: u.transactions.slice(0, 20).map((t) => ({...t, receiptImage: undefined, hasReceiptImage: Boolean(t.receiptImage)})),
     };
-    writeStorage(LS_USER_CACHE, JSON.stringify(slim));
+    writeStorage(cacheKey, JSON.stringify(slim));
   } catch {
     // Ignore quota errors
   }
@@ -115,65 +121,168 @@ const EMPTY_BALANCES: WalletBalances = {
 };
 
 export default function App() {
-  const [userToken, setUserTokenState] = useState<string | null>(() => readStorage(LS_USER_TOKEN));
-  const [adminToken, setAdminTokenState] = useState<string | null>(() => readStorage(LS_ADMIN_TOKEN));
-  const [user, setUserState] = useState<UserSession | null>(() =>
-    readStorage(LS_USER_TOKEN) ? readCachedUser() : null,
+  const initialPortal = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return {region: 'USA' as PortalRegion, openAdmin: false, isExplicitRegion: false};
+    }
+    return resolvePortalFromLocation(window.location.pathname, window.location.search);
+  }, []);
+
+  const portalRegion: PortalRegion = initialPortal.region;
+  const isEgyptPortal = portalRegion === 'Egypt';
+  const showCountryPortals = !initialPortal.isExplicitRegion;
+  const regionQuery = isEgyptPortal ? 'egypt' : 'usa';
+  const storageKeys = useMemo(() => getPortalStorageKeys(portalRegion), [portalRegion]);
+
+  const readInitialUserToken = () =>
+    readStorage(storageKeys.userToken) ??
+    (!isEgyptPortal ? readStorage(LEGACY_USA_USER_TOKEN) : null);
+
+  const [userToken, setUserTokenState] = useState<string | null>(readInitialUserToken);
+  const [adminToken, setAdminTokenState] = useState<string | null>(() =>
+    readStorage(storageKeys.adminToken),
+  );
+  const [user, setUserState] = useState<UserSession | null>(() => {
+    const token = readInitialUserToken();
+    if (!token) return null;
+    const cached = readCachedUser(storageKeys.userCache, !isEgyptPortal);
+    if (!cached) return null;
+    const cachedIsEgypt = String(cached.region ?? '').toLowerCase() === 'egypt';
+    return cachedIsEgypt === isEgyptPortal ? cached : null;
+  });
+
+  const setUserToken = useCallback(
+    (token: string | null) => {
+      setUserTokenState(token);
+      writeStorage(storageKeys.userToken, token);
+      if (token === null && !isEgyptPortal) {
+        writeStorage(LEGACY_USA_USER_TOKEN, null);
+      }
+    },
+    [storageKeys.userToken, isEgyptPortal],
   );
 
-  const setUserToken = useCallback((token: string | null) => {
-    setUserTokenState(token);
-    writeStorage(LS_USER_TOKEN, token);
-  }, []);
+  const setAdminToken = useCallback(
+    (token: string | null) => {
+      setAdminTokenState(token);
+      writeStorage(storageKeys.adminToken, token);
+    },
+    [storageKeys.adminToken],
+  );
 
-  const setAdminToken = useCallback((token: string | null) => {
-    setAdminTokenState(token);
-    writeStorage(LS_ADMIN_TOKEN, token);
-  }, []);
-
-  const setUser = useCallback((nextUser: UserSession | null) => {
-    setUserState(nextUser);
-    cacheUserSlim(nextUser);
-  }, []);
+  const setUser = useCallback(
+    (nextUser: UserSession | null) => {
+      setUserState(nextUser);
+      cacheUserSlim(storageKeys.userCache, nextUser, !isEgyptPortal);
+    },
+    [storageKeys.userCache, isEgyptPortal],
+  );
 
   const [markets, setMarkets] = useState<MarketPair[]>(INITIAL_MARKETS);
   const [miningPlans, setMiningPlans] = useState<MiningPlan[]>(MINING_PLANS);
   const [depositNetworks, setDepositNetworks] = useState<DepositNetworkConfig[]>(
     DEPOSIT_NETWORKS.map((d) => ({...d, active: true})),
   );
-  const [supportConfig, setSupportConfig] = useState<SupportConfig>({
-    telegramHandle: '@AnchoragCoin_Support',
-    telegramUrl: 'https://t.me/AnchoragCoin_Support',
-    supportEmail: 'support@anchoragcoin.io',
-    supportNote: '24/7 Live Desk · Deposit, Withdrawal & KYC Support',
-  });
+  const [supportConfig, setSupportConfig] = useState<SupportConfig>(() =>
+    isEgyptPortal
+      ? {
+          telegramHandle: '@AnchoragCoin_Egypt',
+          telegramUrl: 'https://t.me/AnchoragCoin_Egypt',
+          supportEmail: 'egypt@anchoragcoin.io',
+          supportNote: '24/7 Egypt Desk · Deposit, Withdrawal & KYC Support',
+        }
+      : {
+          telegramHandle: '@AnchoragCoin_Support',
+          telegramUrl: 'https://t.me/AnchoragCoin_Support',
+          supportEmail: 'support@anchoragcoin.io',
+          supportNote: '24/7 Live Desk · Deposit, Withdrawal & KYC Support',
+        },
+  );
   const [taskConfig, setTaskConfig] = useState<TaskSystemConfig>(DEFAULT_TASK_CONFIG);
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>('BTCUSDT');
   const [timeframe, setTimeframe] = useState<TimeframeOption>('1D');
 
+  const ownAdminTab: NavTab = isEgyptPortal ? 'admin_egypt' : 'admin';
+
   const [activeTab, setActiveTabState] = useState<NavTab>(() => {
-    const saved = readStorage(LS_ACTIVE_TAB) as NavTab | null;
+    if (initialPortal.openAdmin) return ownAdminTab;
+    const saved = readStorage(storageKeys.activeTab) as NavTab | null;
     if (saved && VALID_TABS.includes(saved)) {
-      if (saved === 'admin' && !readStorage(LS_ADMIN_TOKEN)) return 'account';
+      if (saved === 'admin' && (isEgyptPortal || !readStorage(storageKeys.adminToken))) {
+        return 'account';
+      }
+      if (saved === 'admin_egypt' && (!isEgyptPortal || !readStorage(storageKeys.adminToken))) {
+        return 'account';
+      }
       return saved;
     }
     return 'home';
   });
 
-  const setActiveTab = useCallback((tab: NavTab) => {
-    setActiveTabState(tab);
-    writeStorage(LS_ACTIVE_TAB, tab);
-  }, []);
+  const setActiveTab = useCallback(
+    (tab: NavTab) => {
+      const safeTab: NavTab =
+        tab === 'tasks' && isEgyptPortal
+          ? 'home'
+          : tab === 'admin' && isEgyptPortal
+            ? 'admin_egypt'
+            : tab === 'admin_egypt' && !isEgyptPortal
+              ? 'admin'
+              : tab;
+      setActiveTabState(safeTab);
+      writeStorage(storageKeys.activeTab, safeTab);
+    },
+    [storageKeys.activeTab, isEgyptPortal],
+  );
 
   const [featureSection, setFeatureSection] = useState<FeatureSection>('miners');
   const [walletMode, setWalletMode] = useState<'overview' | 'deposit' | 'withdraw' | 'convert'>('overview');
   const {isInstalled, installHint, triggerInstall, dismissHint} = usePWAInstall();
 
+  const [portalLockChecked, setPortalLockChecked] = useState<boolean>(initialPortal.openAdmin);
+  const [portalLocked, setPortalLocked] = useState<boolean>(false);
+
+  const checkPortalLock = useCallback(async () => {
+    try {
+      const token = readStorage(storageKeys.portalToken) ?? '';
+      const res = await fetch(`/api/portal/status?region=${regionQuery}`, {
+        headers: token ? {'X-Portal-Token': token} : {},
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {lockEnabled?: boolean; unlocked?: boolean};
+        setPortalLocked(Boolean(data.lockEnabled && !data.unlocked));
+      } else {
+        setPortalLocked(false);
+      }
+    } catch {
+      setPortalLocked(false);
+    } finally {
+      setPortalLockChecked(true);
+    }
+  }, [regionQuery, storageKeys.portalToken]);
+
+  useEffect(() => {
+    checkPortalLock();
+  }, [checkPortalLock]);
+
+  const handleUnlockPortal = async (code: string) => {
+    const res = await apiFetch<{unlocked: boolean; token: string}>('/api/portal/unlock', {
+      method: 'POST',
+      body: {region: portalRegion, code},
+    });
+    if (res.token) {
+      writeStorage(storageKeys.portalToken, res.token);
+    }
+    setPortalLocked(false);
+  };
+
   const refreshActiveUser = useCallback(async () => {
     if (!userToken) return;
     try {
-      const res = await apiFetch<{user: UserSession}>('/api/auth/me', {token: userToken});
+      const res = await apiFetch<{user: UserSession}>(`/api/auth/me?region=${regionQuery}`, {
+        token: userToken,
+      });
       setUser(res.user);
     } catch (err) {
       // Only log out when server explicitly rejects the token (401), never on network hiccups
@@ -182,7 +291,7 @@ export default function App() {
         setUser(null);
       }
     }
-  }, [userToken, setUser, setUserToken]);
+  }, [userToken, regionQuery, setUser, setUserToken]);
 
   // Restore full live user profile immediately on page refresh / token hydration
   useEffect(() => {
@@ -194,7 +303,7 @@ export default function App() {
   const refreshConfigAndTickers = useCallback(async () => {
     try {
       const [cfgRes, tickRes] = await Promise.all([
-        fetch('/api/config'),
+        fetch(`/api/config?region=${regionQuery}`),
         fetch('/api/ticker'),
       ]);
 
@@ -267,12 +376,12 @@ export default function App() {
     } catch {
       // Keep current state silently if offline
     }
-  }, []);
+  }, [regionQuery]);
 
   useEffect(() => {
     refreshConfigAndTickers();
     const timer = window.setInterval(() => {
-      if (document.hidden || activeTab === 'admin') return;
+      if (document.hidden || activeTab === 'admin' || activeTab === 'admin_egypt') return;
       refreshConfigAndTickers();
     }, 25000);
     return () => window.clearInterval(timer);
@@ -291,7 +400,7 @@ export default function App() {
   const handleLogin = async (email: string, password: string) => {
     const res = await apiFetch<{token: string; user: UserSession}>('/api/auth/login', {
       method: 'POST',
-      body: {email, password},
+      body: {email, password, region: portalRegion},
     });
     setUserToken(res.token);
     setUser(res.user);
@@ -304,6 +413,7 @@ export default function App() {
     phone: string;
     password: string;
     referralCode: string;
+    region: 'USA' | 'Egypt';
   }) => {
     const res = await apiFetch<{token: string; user: UserSession}>('/api/auth/register', {
       method: 'POST',
@@ -540,7 +650,11 @@ export default function App() {
   const transactions = user?.transactions ?? [];
   const tickets = user?.tickets ?? [];
 
-  const isAdminScreen = activeTab === 'admin';
+  const isAdminScreen = activeTab === 'admin' || activeTab === 'admin_egypt';
+
+  if (!isAdminScreen && portalLockChecked && portalLocked) {
+    return <PortalLockGate region={portalRegion} onUnlock={handleUnlockPortal} />;
+  }
 
   return (
     <div className="relative min-h-screen bg-[#060B14] text-[#E6EEF8]">
@@ -560,6 +674,8 @@ export default function App() {
         {!isAdminScreen && (
           <HeaderBar
             user={user}
+            portalRegion={portalRegion}
+            showPortalLinks={showCountryPortals}
             onGoHome={() => setActiveTab('home')}
             onOpenInstall={triggerInstall}
             onOpenAccount={() => setActiveTab('account')}
@@ -574,6 +690,8 @@ export default function App() {
               markets={markets}
               user={user}
               taskConfig={taskConfig}
+              hideTasks={isEgyptPortal}
+              showCountryPortals={showCountryPortals}
               onSelectPair={handleSelectPairToTrade}
               onQuickWallet={(m) => {
                 setWalletMode(m);
@@ -628,10 +746,11 @@ export default function App() {
               onSubmitTicket={handleSubmitTicket}
               onNeedSignIn={() => setActiveTab('account')}
               onOpenTasks={() => setActiveTab('tasks')}
+              hideTasks={isEgyptPortal}
             />
           )}
 
-          {activeTab === 'tasks' && (
+          {activeTab === 'tasks' && !isEgyptPortal && (
             <TasksView
               user={user}
               taskConfig={taskConfig}
@@ -666,12 +785,15 @@ export default function App() {
               onNeedSignIn={() => setActiveTab('account')}
               onGoToKyc={() => setActiveTab('account')}
               onOpenSupport={() => setActiveTab('account')}
+              hideYtSalary={isEgyptPortal}
             />
           )}
 
           {activeTab === 'account' && (
             <AccountView
               user={user}
+              portalRegion={portalRegion}
+              showCountryPortals={showCountryPortals}
               markets={markets}
               supportConfig={supportConfig}
               onBackHome={() => setActiveTab('home')}
@@ -688,12 +810,27 @@ export default function App() {
               onOpenInstall={triggerInstall}
               isInstalled={isInstalled}
               onOpenAdmin={() => setActiveTab('admin')}
+              onOpenEgyptAdmin={() => setActiveTab('admin_egypt')}
               onOpenTasks={() => setActiveTab('tasks')}
             />
           )}
 
-          {activeTab === 'admin' && (
+          {activeTab === 'admin' && !isEgyptPortal && (
             <AdminPanelView
+              key="main"
+              panel="main"
+              adminToken={adminToken}
+              onSetAdminToken={setAdminToken}
+              onRefreshActiveUser={refreshActiveUser}
+              onRefreshConfig={refreshConfigAndTickers}
+              onBack={() => setActiveTab('account')}
+            />
+          )}
+
+          {activeTab === 'admin_egypt' && isEgyptPortal && (
+            <AdminPanelView
+              key="egypt"
+              panel="egypt"
               adminToken={adminToken}
               onSetAdminToken={setAdminToken}
               onRefreshActiveUser={refreshActiveUser}

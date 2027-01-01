@@ -282,6 +282,7 @@ export interface ReferralCodeRecord {
   id: string;
   code: string;
   label: string;
+  region?: 'USA' | 'Egypt';
   maxUses: number;
   usedCount: number;
   active: boolean;
@@ -322,10 +323,18 @@ export interface MiningPlanConfig {
 
 export interface StoreSchema {
   adminPasswordHash: string | null;
+  egyptAdminPasswordHash?: string | null;
+  adminPinHash?: string | null;
+  egyptAdminPinHash?: string | null;
+  usaPortalCodeHash?: string | null;
+  egyptPortalCodeHash?: string | null;
   sessionSecret?: string;
   defaultTradeMode: TradeOutcomeMode;
+  egyptDefaultTradeMode?: TradeOutcomeMode;
   supportConfig: SupportConfig;
+  egyptSupportConfig?: SupportConfig;
   taskConfig: TaskSystemConfig;
+  egyptTaskConfig?: TaskSystemConfig;
   referralCodes: ReferralCodeRecord[];
   miningPlans: MiningPlanConfig[];
   depositNetworks: DepositNetworkConfig[];
@@ -338,6 +347,13 @@ export const DEFAULT_SUPPORT_CONFIG: SupportConfig = {
   telegramUrl: 'https://t.me/AnchoragCoin_Support',
   supportEmail: 'support@anchoragcoin.io',
   supportNote: '24/7 Live Desk · Deposit, Withdrawal & KYC Support',
+};
+
+export const DEFAULT_EGYPT_SUPPORT_CONFIG: SupportConfig = {
+  telegramHandle: '@AnchoragCoin_Egypt',
+  telegramUrl: 'https://t.me/AnchoragCoin_Egypt',
+  supportEmail: 'egypt@anchoragcoin.io',
+  supportNote: '24/7 Egypt Desk · Deposit, Withdrawal & KYC Support',
 };
 
 export const DEFAULT_MINING_PLANS: MiningPlanConfig[] = [
@@ -434,16 +450,22 @@ export function verifyConstantTimeSecret(candidate: string, expected: string): b
 
 export interface TokenPayload {
   sub: string;
-  role: 'user' | 'admin';
+  role: 'user' | 'admin' | 'portal';
+  scope?: 'main' | 'egypt';
   exp: number;
 }
 
-export function signAuthToken(sub: string, role: 'user' | 'admin'): string {
+export function signAuthToken(
+  sub: string,
+  role: 'user' | 'admin' | 'portal',
+  scope?: 'main' | 'egypt',
+): string {
   // 30-day persistent sessions so neither Admin nor Users get logged out on refresh
   const ttlMs = 1000 * 60 * 60 * 24 * 30;
   const payload: TokenPayload = {
     sub,
     role,
+    ...(role === 'admin' || role === 'portal' ? {scope: scope ?? 'main'} : {}),
     exp: Date.now() + ttlMs,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -578,15 +600,34 @@ function normalizeUser(raw: Partial<StoredUser>): StoredUser {
 function defaultStore(): StoreSchema {
   return {
     adminPasswordHash: null,
+    egyptAdminPasswordHash: null,
+    adminPinHash: null,
+    egyptAdminPinHash: null,
+    usaPortalCodeHash: null,
+    egyptPortalCodeHash: null,
     sessionSecret: crypto.randomBytes(32).toString('hex'),
     defaultTradeMode: 'AUTO',
+    egyptDefaultTradeMode: 'AUTO',
     supportConfig: {...DEFAULT_SUPPORT_CONFIG},
+    egyptSupportConfig: {...DEFAULT_EGYPT_SUPPORT_CONFIG},
     taskConfig: structuredClone(DEFAULT_TASK_CONFIG),
+    egyptTaskConfig: structuredClone(DEFAULT_TASK_CONFIG),
     referralCodes: [
       {
         id: 'ref_initial',
         code: 'ANCHORAG2026',
-        label: 'Primary Invite Code',
+        label: 'USA Primary Invite Code',
+        region: 'USA',
+        maxUses: 1000,
+        usedCount: 0,
+        active: true,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 'ref_egypt_initial',
+        code: 'EGYPT2026',
+        label: 'Egypt Primary Invite Code',
+        region: 'Egypt',
         maxUses: 1000,
         usedCount: 0,
         active: true,
@@ -611,14 +652,24 @@ function ensureDataDir(): void {
 function parseStorePayload(parsed: Partial<StoreSchema>, defaults: StoreSchema): StoreSchema {
   return {
     adminPasswordHash: parsed.adminPasswordHash ?? null,
+    egyptAdminPasswordHash: parsed.egyptAdminPasswordHash ?? null,
+    adminPinHash: parsed.adminPinHash ?? null,
+    egyptAdminPinHash: parsed.egyptAdminPinHash ?? null,
+    usaPortalCodeHash: parsed.usaPortalCodeHash ?? null,
+    egyptPortalCodeHash: parsed.egyptPortalCodeHash ?? null,
     sessionSecret:
       typeof parsed.sessionSecret === 'string' && parsed.sessionSecret.length >= 32
         ? parsed.sessionSecret
         : defaults.sessionSecret,
     defaultTradeMode: parsed.defaultTradeMode ?? 'AUTO',
+    egyptDefaultTradeMode: parsed.egyptDefaultTradeMode ?? 'AUTO',
     supportConfig: {
       ...DEFAULT_SUPPORT_CONFIG,
       ...(parsed.supportConfig ?? {}),
+    },
+    egyptSupportConfig: {
+      ...DEFAULT_EGYPT_SUPPORT_CONFIG,
+      ...(parsed.egyptSupportConfig ?? {}),
     },
     taskConfig: {
       dailyTaskLimit: parsed.taskConfig?.dailyTaskLimit ?? DEFAULT_TASK_CONFIG.dailyTaskLimit,
@@ -631,10 +682,41 @@ function parseStorePayload(parsed: Partial<StoreSchema>, defaults: StoreSchema):
           ? parsed.taskConfig.reviewSites
           : structuredClone(DEFAULT_TASK_CONFIG.reviewSites),
     },
-    referralCodes:
-      Array.isArray(parsed.referralCodes) && parsed.referralCodes.length > 0
-        ? parsed.referralCodes
-        : defaults.referralCodes,
+    egyptTaskConfig: {
+      dailyTaskLimit: parsed.egyptTaskConfig?.dailyTaskLimit ?? DEFAULT_TASK_CONFIG.dailyTaskLimit,
+      levelRules:
+        Array.isArray(parsed.egyptTaskConfig?.levelRules) && parsed.egyptTaskConfig.levelRules.length > 0
+          ? parsed.egyptTaskConfig.levelRules
+          : structuredClone(DEFAULT_TASK_CONFIG.levelRules),
+      reviewSites:
+        Array.isArray(parsed.egyptTaskConfig?.reviewSites) && parsed.egyptTaskConfig.reviewSites.length > 0
+          ? parsed.egyptTaskConfig.reviewSites
+          : structuredClone(DEFAULT_TASK_CONFIG.reviewSites),
+    },
+    referralCodes: (() => {
+      const list =
+        Array.isArray(parsed.referralCodes) && parsed.referralCodes.length > 0
+          ? parsed.referralCodes.map((r) => ({
+              ...r,
+              region: (String(r.region ?? '').toLowerCase() === 'egypt' ? 'Egypt' : 'USA') as
+                | 'USA'
+                | 'Egypt',
+            }))
+          : defaults.referralCodes;
+      if (!list.some((r) => r.region === 'Egypt')) {
+        list.push({
+          id: 'ref_egypt_initial',
+          code: 'EGYPT2026',
+          label: 'Egypt Primary Invite Code',
+          region: 'Egypt',
+          maxUses: 1000,
+          usedCount: 0,
+          active: true,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      return list;
+    })(),
     miningPlans:
       Array.isArray(parsed.miningPlans) && parsed.miningPlans.length > 0
         ? parsed.miningPlans
@@ -751,7 +833,9 @@ export function importStoreBackup(payload: unknown): {restoredUsers: number; tot
   }
 
   if (incoming.supportConfig) current.supportConfig = incoming.supportConfig;
+  if (incoming.egyptSupportConfig) current.egyptSupportConfig = incoming.egyptSupportConfig;
   if (incoming.taskConfig) current.taskConfig = incoming.taskConfig;
+  if (incoming.egyptTaskConfig) current.egyptTaskConfig = incoming.egyptTaskConfig;
 
   saveStore(current);
   return {restoredUsers, totalUsers: current.users.length};

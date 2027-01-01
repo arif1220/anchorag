@@ -6,6 +6,7 @@ import {apiFetch} from '../../utils/apiClient';
 export type SettingsSubTab = 'SUPPORT' | 'PLANS' | 'NETWORKS' | 'COINS' | 'REFS' | 'ALERTS';
 
 interface AdminSettingsTabsProps {
+  panel?: 'main' | 'egypt';
   adminToken: string;
   overview: AdminOverviewData;
   syncAll: (notice?: string) => Promise<void>;
@@ -22,6 +23,7 @@ interface AdminSettingsTabsProps {
 }
 
 export default function AdminSettingsTabs({
+  panel = 'main',
   adminToken,
   overview,
   syncAll,
@@ -36,6 +38,7 @@ export default function AdminSettingsTabs({
   setSupNote,
   activeSection,
 }: AdminSettingsTabsProps) {
+  const isEgypt = panel === 'egypt';
   const [internalSub, setInternalSub] = useState<SettingsSubTab>('SUPPORT');
   const sub = activeSection ?? internalSub;
 
@@ -591,13 +594,20 @@ export default function AdminSettingsTabs({
       {sub === 'REFS' && (
         <div className="grid lg:grid-cols-2 gap-4 items-start">
           <form onSubmit={handleCreateRef} className="ac-card rounded-2xl p-4 space-y-3">
-            <h3 className="text-sm font-bold text-[#E6EEF8]">Create Referral Code</h3>
+            <h3 className="text-sm font-bold text-[#E6EEF8]">
+              {isEgypt ? 'Create Egypt Referral Code' : 'Create USA Referral Code'}
+            </h3>
+            <p className="text-[11px] text-[#7A90B0]">
+              {isEgypt
+                ? 'Members who register with this code on the Egypt portal appear only in this Egypt Admin Panel.'
+                : 'Members who register with this code on the USA portal appear in the Main USA Admin Panel.'}
+            </p>
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
                 value={newCode}
                 onChange={(e) => setNewCode(e.target.value.toUpperCase())}
-                placeholder="Code (blank = auto)"
+                placeholder={isEgypt ? 'e.g. EGY-VIP1 (blank=auto)' : 'e.g. USA-VIP1 (blank=auto)'}
                 className="px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs font-mono uppercase text-[#E6EEF8]"
               />
               <input
@@ -612,15 +622,17 @@ export default function AdminSettingsTabs({
               type="text"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="Label (e.g. VIP Partner Batch)"
+              placeholder={isEgypt ? 'Label (e.g. Egypt Team Batch)' : 'Label (e.g. USA VIP Batch)'}
               className="w-full px-3 py-2 rounded-xl bg-[#0D1628] border border-[#22324F] text-xs text-[#E6EEF8]"
             />
             <button
               type="submit"
-              className="w-full py-2 rounded-xl bg-[#22D3EE] text-[#04101D] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className={`w-full py-2 rounded-xl text-[#04101D] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                isEgypt ? 'bg-[#F59E0B] hover:bg-[#D97706]' : 'bg-[#22D3EE] hover:bg-[#06B6D4]'
+              }`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Generate Code</span>
+              <span>{isEgypt ? 'Generate Egypt Code' : 'Generate USA Code'}</span>
             </button>
           </form>
 
@@ -629,7 +641,22 @@ export default function AdminSettingsTabs({
               <div key={ref.id} className="p-3.5 flex items-center justify-between gap-2 text-xs">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-[#22D3EE]">{ref.code}</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        ref.region === 'Egypt' ? 'text-[#FCD34D]' : 'text-[#22D3EE]'
+                      }`}
+                    >
+                      {ref.code}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                        ref.region === 'Egypt'
+                          ? 'bg-[#F59E0B]/15 text-[#FCD34D]'
+                          : 'bg-[#22D3EE]/15 text-[#22D3EE]'
+                      }`}
+                    >
+                      {ref.region === 'Egypt' ? 'EGYPT' : 'USA'}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {

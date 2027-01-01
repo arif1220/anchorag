@@ -1,7 +1,7 @@
 import {TaskSystemConfig} from '../utils/taskRules';
 import {TradeSide} from '../utils/tradingMath';
 
-export type NavTab = 'home' | 'market' | 'trade' | 'features' | 'wallets' | 'account' | 'admin' | 'tasks';
+export type NavTab = 'home' | 'market' | 'trade' | 'features' | 'wallets' | 'account' | 'admin' | 'admin_egypt' | 'tasks';
 
 export type FeatureSection = 'miners' | 'contract' | 'mine' | 'staking' | 'services';
 
@@ -198,6 +198,7 @@ export interface ReferralCodeRecord {
   id: string;
   code: string;
   label: string;
+  region?: 'USA' | 'Egypt';
   maxUses: number;
   usedCount: number;
   active: boolean;
@@ -237,6 +238,12 @@ export interface MiningPlanConfig {
 }
 
 export interface PublicAppConfig {
+  region?: 'USA' | 'Egypt';
+  features?: {
+    tasksEnabled: boolean;
+    ytSalaryEnabled: boolean;
+  };
+  portalLockEnabled?: boolean;
   miningPlans: MiningPlanConfig[];
   depositNetworks: DepositNetworkConfig[];
   coinConfigs: CoinConfigRecord[];
@@ -255,6 +262,14 @@ export interface AdminOverviewData {
     totalUsdt: number;
   };
   defaultTradeMode: TradeOutcomeMode;
+  security?: {
+    pinEnabled: boolean;
+    portalLockEnabled: boolean;
+  };
+  features?: {
+    tasksEnabled: boolean;
+    ytSalaryEnabled: boolean;
+  };
   supportConfig: SupportConfig;
   taskConfig: TaskSystemConfig;
   referralCodes: ReferralCodeRecord[];

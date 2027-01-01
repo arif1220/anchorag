@@ -49,6 +49,7 @@ interface FeaturesViewProps {
   onSubmitTicket: (subject: string, message: string) => Promise<void>;
   onNeedSignIn: () => void;
   onOpenTasks: () => void;
+  hideTasks?: boolean;
 }
 
 const TIMEFRAMES: TimeframeOption[] = ['1m', '5m', '15m', '30m', '1h', '4h', '1D'];
@@ -73,6 +74,7 @@ export default function FeaturesView({
   onSubmitTicket,
   onNeedSignIn,
   onOpenTasks,
+  hideTasks = false,
 }: FeaturesViewProps) {
   const [ordersTab, setOrdersTab] = useState<'OPEN' | 'HISTORY'>('OPEN');
   const [pairModalOpen, setPairModalOpen] = useState(false);
@@ -259,27 +261,29 @@ export default function FeaturesView({
       {/* Candlestick Chart */}
       <CandlestickChart candles={candles} />
 
-      {/* Daily Tasks & YouTube Task Salary Shortcut */}
-      <button
-        type="button"
-        onClick={onOpenTasks}
-        className="w-full ac-card rounded-xl p-3 flex items-center justify-between gap-2 border border-[#22D3EE]/35 hover:border-[#22D3EE] cursor-pointer text-left"
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <ListChecks className="w-4 h-4 text-[#22D3EE] shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-[#E6EEF8] truncate">
-              Daily Tasks ({user?.taskState?.completedCount ?? 0}/25) · Website Reviews &amp; Paid Tasks
-            </div>
-            <div className="text-[10px] text-[#8EA4C4] truncate">
-              YT Salary: ${(user?.youtubeSalaryUsdt ?? 0).toFixed(2)} USDT · Combined into Wallet Withdrawals
+      {/* Daily Tasks & YouTube Task Salary Shortcut (USA only) */}
+      {!hideTasks && (
+        <button
+          type="button"
+          onClick={onOpenTasks}
+          className="w-full ac-card rounded-xl p-3 flex items-center justify-between gap-2 border border-[#22D3EE]/35 hover:border-[#22D3EE] cursor-pointer text-left"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ListChecks className="w-4 h-4 text-[#22D3EE] shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#E6EEF8] truncate">
+                Daily Tasks ({user?.taskState?.completedCount ?? 0}/25) · Website Reviews &amp; Paid Tasks
+              </div>
+              <div className="text-[10px] text-[#8EA4C4] truncate">
+                YT Salary: ${(user?.youtubeSalaryUsdt ?? 0).toFixed(2)} USDT · Combined into Wallet Withdrawals
+              </div>
             </div>
           </div>
-        </div>
-        <span className="px-2.5 py-1 rounded-lg bg-[#22D3EE] text-[#04101D] text-[10px] font-bold shrink-0">
-          Open
-        </span>
-      </button>
+          <span className="px-2.5 py-1 rounded-lg bg-[#22D3EE] text-[#04101D] text-[10px] font-bold shrink-0">
+            Open
+          </span>
+        </button>
+      )}
 
       {/* 6 Feature Cards Grid */}
       <div className="grid grid-cols-3 gap-2.5">

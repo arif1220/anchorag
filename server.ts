@@ -7,6 +7,8 @@ import {
   ALL_WALLET_ASSETS,
   createEmptyBalances,
   createEmptyTaskState,
+  DEFAULT_EGYPT_SUPPORT_CONFIG,
+  DEFAULT_SUPPORT_CONFIG,
   exportStoreSnapshot,
   flushStoreSync,
   generateInviteCode,
@@ -42,6 +44,10 @@ import {
   type ReviewSiteConfig,
   type TaskLevelRule,
 } from './src/utils/taskRules.ts';
+import {
+  validateAdminPin,
+  validatePortalAccessCode,
+} from './src/utils/portalRegion.ts';
 import {
   calculateTxBalanceDelta,
   extractProfitPctFromDuration,
@@ -286,14 +292,85 @@ function requireUser(req: express.Request, res: express.Response): StoredUser | 
   return user;
 }
 
-function requireAdmin(req: express.Request, res: express.Response): boolean {
+type AdminScope = 'main' | 'egypt';
+
+function normalizeAdminPanel(raw: unknown): AdminScope {
+  return String(raw ?? '').trim().toLowerCase() === 'egypt' ? 'egypt' : 'main';
+}
+
+function isEgyptRegion(region?: string): boolean {
+  return String(region ?? '').trim().toLowerCase() === 'egypt';
+}
+
+function userMatchesAdminScope(scope: AdminScope, user: StoredUser): boolean {
+  return scope === 'egypt' ? isEgyptRegion(user.region) : !isEgyptRegion(user.region);
+}
+
+function referralMatchesScope(scope: AdminScope, ref: {region?: string}): boolean {
+  return scope === 'egypt' ? isEgyptRegion(ref.region) : !isEgyptRegion(ref.region);
+}
+
+function getScopedTradeMode(
+  store: ReturnType<typeof loadStore>,
+  scope: AdminScope,
+): TradeOutcomeMode {
+  return scope === 'egypt'
+    ? (store.egyptDefaultTradeMode ?? 'AUTO')
+    : store.defaultTradeMode;
+}
+
+function getScopedSupportConfig(
+  store: ReturnType<typeof loadStore>,
+  scope: AdminScope,
+) {
+  return scope === 'egypt'
+    ? (store.egyptSupportConfig ?? DEFAULT_EGYPT_SUPPORT_CONFIG)
+    : (store.supportConfig ?? DEFAULT_SUPPORT_CONFIG);
+}
+
+function getScopedTaskConfig(
+  store: ReturnType<typeof loadStore>,
+  scope: AdminScope,
+) {
+  return scope === 'egypt'
+    ? (store.egyptTaskConfig ?? store.taskConfig)
+    : store.taskConfig;
+}
+
+function resolveRequestedPortalScope(req: express.Request): AdminScope | null {
+  const raw =
+    req.query?.region ??
+    req.headers['x-portal-region'] ??
+    (req.body && typeof req.body === 'object' ? (req.body as {region?: unknown}).region : undefined);
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  const norm = String(raw).trim().toLowerCase();
+  if (norm === 'egypt' || norm === 'eg') return 'egypt';
+  if (norm === 'usa' || norm === 'us' || norm === 'main') return 'main';
+  return null;
+}
+
+function requireAdminScope(req: express.Request, res: express.Response): AdminScope | null {
   const token = extractBearer(req);
   const payload = token ? verifyAuthToken(token) : null;
   if (!payload || payload.role !== 'admin') {
     res.status(401).json({error: 'Admin authentication required.'});
-    return false;
+    return null;
   }
-  return true;
+  return payload.scope === 'egypt' ? 'egypt' : 'main';
+}
+
+function findScopedUser(
+  store: ReturnType<typeof loadStore>,
+  scope: AdminScope,
+  userId: string,
+): StoredUser | null {
+  const target = store.users.find((u) => u.id === userId);
+  if (!target) return null;
+  return userMatchesAdminScope(scope, target) ? target : null;
+}
+
+function requireAdmin(req: express.Request, res: express.Response): boolean {
+  return requireAdminScope(req, res) !== null;
 }
 
 async function startServer() {
@@ -358,15 +435,67 @@ async function startServer() {
     res.json({ok: true, service: 'anchoragcoin'});
   });
 
-  app.get('/api/config', (_req, res) => {
+  app.get('/api/config', (req, res) => {
     const store = loadStore();
+    const scope = resolveRequestedPortalScope(req) ?? 'main';
+    const isEgypt = scope === 'egypt';
+    const portalCodeHash = isEgypt ? store.egyptPortalCodeHash : store.usaPortalCodeHash;
     res.json({
+      region: isEgypt ? 'Egypt' : 'USA',
+      features: {
+        tasksEnabled: !isEgypt,
+        ytSalaryEnabled: !isEgypt,
+      },
+      portalLockEnabled: Boolean(portalCodeHash),
       miningPlans: store.miningPlans.filter((p) => p.active),
       depositNetworks: store.depositNetworks.filter((n) => n.active),
       coinConfigs: store.coinConfigs.filter((c) => c.active),
-      supportConfig: store.supportConfig,
-      taskConfig: store.taskConfig,
+      supportConfig: getScopedSupportConfig(store, scope),
+      taskConfig: getScopedTaskConfig(store, scope),
     });
+  });
+
+  app.get('/api/portal/status', (req, res) => {
+    const store = loadStore();
+    const scope = resolveRequestedPortalScope(req) ?? 'main';
+    const isEgypt = scope === 'egypt';
+    const portalCodeHash = isEgypt ? store.egyptPortalCodeHash : store.usaPortalCodeHash;
+    const lockEnabled = Boolean(portalCodeHash);
+    let unlocked = !lockEnabled;
+    if (lockEnabled) {
+      const headerToken = String(req.headers['x-portal-token'] ?? '').trim();
+      const payload = headerToken ? verifyAuthToken(headerToken) : null;
+      if (payload && payload.role === 'portal' && (payload.scope ?? 'main') === scope) {
+        unlocked = true;
+      }
+    }
+    res.json({
+      region: isEgypt ? 'Egypt' : 'USA',
+      lockEnabled,
+      unlocked,
+    });
+  });
+
+  app.post('/api/portal/unlock', (req, res) => {
+    const body = req.body as {region?: string; code?: string};
+    const scope = resolveRequestedPortalScope(req) ?? 'main';
+    const isEgypt = scope === 'egypt';
+    const store = loadStore();
+    const portalCodeHash = isEgypt ? store.egyptPortalCodeHash : store.usaPortalCodeHash;
+    if (!portalCodeHash) {
+      const token = signAuthToken(isEgypt ? 'portal_egypt' : 'portal_usa', 'portal', scope);
+      res.json({unlocked: true, token, region: isEgypt ? 'Egypt' : 'USA'});
+      return;
+    }
+    const candidate = String(body.code ?? '').trim();
+    if (!candidate || !verifyPassword(candidate, portalCodeHash)) {
+      res.status(401).json({
+        error: `Invalid ${isEgypt ? 'Egypt' : 'USA'} security code / PIN.`,
+      });
+      return;
+    }
+    const token = signAuthToken(isEgypt ? 'portal_egypt' : 'portal_usa', 'portal', scope);
+    res.json({unlocked: true, token, region: isEgypt ? 'Egypt' : 'USA'});
   });
 
   app.get('/api/ticker', async (_req, res) => {
@@ -382,6 +511,7 @@ async function startServer() {
       phone?: string;
       password?: string;
       referralCode?: string;
+      region?: string;
     };
 
     const displayName = String(body.displayName ?? '').trim();
@@ -389,6 +519,7 @@ async function startServer() {
     const phone = String(body.phone ?? '').trim();
     const password = String(body.password ?? '');
     const referralInput = String(body.referralCode ?? '').trim().toUpperCase();
+    const requestedRegion: 'USA' | 'Egypt' = isEgyptRegion(body.region) ? 'Egypt' : 'USA';
 
     if (displayName.length < 2) {
       res.status(400).json({error: 'Full name must be at least 2 characters.'});
@@ -407,7 +538,9 @@ async function startServer() {
       return;
     }
     if (!referralInput) {
-      res.status(400).json({error: 'A valid referral code is required to register.'});
+      res.status(400).json({
+        error: `A valid ${requestedRegion} referral code is required to register.`,
+      });
       return;
     }
 
@@ -429,6 +562,21 @@ async function startServer() {
       return;
     }
 
+    const codeRegion: 'USA' | 'Egypt' = refRecord
+      ? isEgyptRegion(refRecord.region)
+        ? 'Egypt'
+        : 'USA'
+      : isEgyptRegion(inviterUser!.region)
+        ? 'Egypt'
+        : 'USA';
+
+    if (codeRegion !== requestedRegion) {
+      res.status(400).json({
+        error: `This referral code is not valid for the ${requestedRegion} portal.`,
+      });
+      return;
+    }
+
     if (refRecord) {
       refRecord.usedCount += 1;
     }
@@ -445,7 +593,7 @@ async function startServer() {
       youtubeSalaryUsdt: 0,
       customPaidAmountUsdt: null,
       customPaidProfitPct: null,
-      region: 'USA',
+      region: requestedRegion,
       language: 'English',
       personalInviteCode: generateInviteCode(),
       referralCodeUsed: refRecord ? refRecord.code : inviterUser!.personalInviteCode,
@@ -462,7 +610,7 @@ async function startServer() {
       notifications: [
         {
           id: `ntf_${Date.now()}`,
-          title: 'Welcome to AnchoragCoin',
+          title: requestedRegion === 'Egypt' ? 'Welcome to AnchoragCoin Egypt' : 'Welcome to AnchoragCoin',
           message: 'Complete KYC verification in Account Info to unlock multi-network withdrawals.',
           read: false,
           createdAt: new Date().toISOString(),
@@ -479,9 +627,10 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const body = req.body as {email?: string; password?: string};
+    const body = req.body as {email?: string; password?: string; region?: string};
     const email = String(body.email ?? '').trim().toLowerCase();
     const password = String(body.password ?? '');
+    const requestedScope = resolveRequestedPortalScope(req);
 
     if (!email || !password) {
       res.status(400).json({error: 'Email and password are required.'});
@@ -492,6 +641,14 @@ async function startServer() {
     const user = store.users.find((u) => u.email === email);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       res.status(401).json({error: 'Invalid email or password.'});
+      return;
+    }
+
+    if (requestedScope && !userMatchesAdminScope(requestedScope, user)) {
+      const userPortalLabel = isEgyptRegion(user.region) ? 'Egypt' : 'USA';
+      res.status(403).json({
+        error: `This account is registered for the ${userPortalLabel} portal. Please use your ${userPortalLabel} link to sign in.`,
+      });
       return;
     }
 
@@ -506,6 +663,11 @@ async function startServer() {
   app.get('/api/auth/me', (req, res) => {
     const user = requireUser(req, res);
     if (!user) return;
+    const requestedScope = resolveRequestedPortalScope(req);
+    if (requestedScope && !userMatchesAdminScope(requestedScope, user)) {
+      res.status(401).json({error: 'Session does not match this regional portal.'});
+      return;
+    }
     if (syncUserDailyTaskDate(user)) {
       const store = loadStore();
       saveStore(store);
@@ -519,7 +681,9 @@ async function startServer() {
     if (!user) return;
     const store = loadStore();
     const target = store.users.find((u) => u.id === user.id)!;
-    target.region = 'USA';
+    if (!isEgyptRegion(target.region)) {
+      target.region = 'USA';
+    }
     target.language = 'English';
     saveStore(store);
     res.json({user: sanitizeUser(target)});
@@ -779,9 +943,14 @@ async function startServer() {
     let fromSalaryUsdt: number | undefined;
 
     if (asset === 'USDT') {
-      const salaryAvail = Number(Math.max(0, target.youtubeSalaryUsdt ?? 0).toFixed(2));
+      const isEgyptUser = isEgyptRegion(target.region);
+      const salaryAvail = isEgyptUser
+        ? 0
+        : Number(Math.max(0, target.youtubeSalaryUsdt ?? 0).toFixed(2));
       const hasExplicitSplit =
-        typeof body.fromSpotUsdt === 'number' && typeof body.fromSalaryUsdt === 'number';
+        !isEgyptUser &&
+        typeof body.fromSpotUsdt === 'number' &&
+        typeof body.fromSalaryUsdt === 'number';
       if (hasExplicitSplit) {
         const reqSpot = Number(Math.max(0, body.fromSpotUsdt!).toFixed(2));
         const reqSalary = Number(Math.max(0, body.fromSalaryUsdt!).toFixed(2));
@@ -806,14 +975,16 @@ async function startServer() {
           youtubeSalaryUsdt: salaryAvail,
         });
         if (!split.valid) {
-          res.status(400).json({error: split.error ?? 'Insufficient combined USDT balance.'});
+          res.status(400).json({error: split.error ?? 'Insufficient USDT balance.'});
           return;
         }
         fromSpotUsdt = split.fromSpotUsdt;
-        fromSalaryUsdt = split.fromSalaryUsdt;
+        fromSalaryUsdt = isEgyptUser ? 0 : split.fromSalaryUsdt;
       }
       target.balances.USDT = Number(Math.max(0, spotAvail - fromSpotUsdt).toFixed(2));
-      target.youtubeSalaryUsdt = Number(Math.max(0, salaryAvail - fromSalaryUsdt).toFixed(2));
+      if (!isEgyptUser) {
+        target.youtubeSalaryUsdt = Number(Math.max(0, salaryAvail - fromSalaryUsdt).toFixed(2));
+      }
     } else {
       if (rawAmount > spotAvail) {
         res.status(400).json({error: `Insufficient ${asset} balance.`});
@@ -990,7 +1161,8 @@ async function startServer() {
       return;
     }
 
-    const outcome = resolveTradeOutcome(target.tradeMode, store.defaultTradeMode);
+    const userScope: AdminScope = isEgyptRegion(target.region) ? 'egypt' : 'main';
+    const outcome = resolveTradeOutcome(target.tradeMode, getScopedTradeMode(store, userScope));
     const settlement = settleOrderOutcome({
       totalUsdt: order.totalUsdt,
       profitPct: order.profitPct,
@@ -1117,9 +1289,16 @@ async function startServer() {
     const target = store.users.find((u) => u.id === user.id)!;
     syncUserDailyTaskDate(target);
 
-    if (target.taskState.completedCount >= store.taskConfig.dailyTaskLimit) {
+    const userScope: AdminScope = isEgyptRegion(target.region) ? 'egypt' : 'main';
+    if (userScope === 'egypt') {
+      res.status(403).json({error: 'Tasks are not available on the Egypt portal.'});
+      return;
+    }
+    const activeTaskConfig = getScopedTaskConfig(store, userScope);
+
+    if (target.taskState.completedCount >= activeTaskConfig.dailyTaskLimit) {
       res.status(400).json({
-        error: `Daily limit of ${store.taskConfig.dailyTaskLimit} tasks already completed today.`,
+        error: `Daily limit of ${activeTaskConfig.dailyTaskLimit} tasks already completed today.`,
       });
       return;
     }
@@ -1151,14 +1330,14 @@ async function startServer() {
       return;
     }
 
-    const activeSites = store.taskConfig.reviewSites.filter((s) => s.active);
+    const activeSites = activeTaskConfig.reviewSites.filter((s) => s.active);
     const site =
       activeSites.find((s) => s.id === body.siteId) ??
       activeSites[(nextTaskNum - 1) % Math.max(1, activeSites.length)] ??
       DEFAULT_TASK_CONFIG.reviewSites[0];
 
     const rule = resolveUserTaskRule({
-      config: store.taskConfig,
+      config: activeTaskConfig,
       level: target.level,
       customPaidAmountUsdt: target.customPaidAmountUsdt,
       customPaidProfitPct: target.customPaidProfitPct,
@@ -1195,9 +1374,16 @@ async function startServer() {
     const target = store.users.find((u) => u.id === user.id)!;
     syncUserDailyTaskDate(target);
 
-    if (target.taskState.completedCount >= store.taskConfig.dailyTaskLimit) {
+    const userScope: AdminScope = isEgyptRegion(target.region) ? 'egypt' : 'main';
+    if (userScope === 'egypt') {
+      res.status(403).json({error: 'Tasks are not available on the Egypt portal.'});
+      return;
+    }
+    const activeTaskConfig = getScopedTaskConfig(store, userScope);
+
+    if (target.taskState.completedCount >= activeTaskConfig.dailyTaskLimit) {
       res.status(400).json({
-        error: `Daily limit of ${store.taskConfig.dailyTaskLimit} tasks already completed today.`,
+        error: `Daily limit of ${activeTaskConfig.dailyTaskLimit} tasks already completed today.`,
       });
       return;
     }
@@ -1234,7 +1420,7 @@ async function startServer() {
     }
 
     const rule = resolveUserTaskRule({
-      config: store.taskConfig,
+      config: activeTaskConfig,
       level: target.level,
       customPaidAmountUsdt: target.customPaidAmountUsdt,
       customPaidProfitPct: target.customPaidProfitPct,
@@ -1260,49 +1446,96 @@ async function startServer() {
   });
 
   // ---- ADMIN PANEL AUTH & FULL MANAGEMENT CRUD ----
-  app.get('/api/admin/status', (_req, res) => {
-    const envPass = process.env.ADMIN_PASSWORD?.trim();
+  app.get('/api/admin/status', (req, res) => {
+    const panel = normalizeAdminPanel(req.query.panel);
+    const envPass =
+      panel === 'egypt'
+        ? process.env.EGYPT_ADMIN_PASSWORD?.trim()
+        : process.env.ADMIN_PASSWORD?.trim();
     const store = loadStore();
+    const storedHash =
+      panel === 'egypt' ? store.egyptAdminPasswordHash : store.adminPasswordHash;
+    const pinHash =
+      panel === 'egypt' ? store.egyptAdminPinHash : store.adminPinHash;
     res.json({
+      panel,
       envConfigured: Boolean(envPass),
-      needsSetup: !envPass && !store.adminPasswordHash,
+      needsSetup: !envPass && !storedHash,
+      pinEnabled: Boolean(pinHash),
     });
   });
 
   app.post('/api/admin/claim', (req, res) => {
-    const envPass = process.env.ADMIN_PASSWORD?.trim();
+    const body = req.body as {password?: string; pin?: string; panel?: string};
+    const panel = normalizeAdminPanel(body.panel ?? req.query.panel);
+    const envPass =
+      panel === 'egypt'
+        ? process.env.EGYPT_ADMIN_PASSWORD?.trim()
+        : process.env.ADMIN_PASSWORD?.trim();
     const store = loadStore();
-    if (envPass || store.adminPasswordHash) {
-      res.status(409).json({error: 'Admin password is already configured.'});
+    const storedHash =
+      panel === 'egypt' ? store.egyptAdminPasswordHash : store.adminPasswordHash;
+    if (envPass || storedHash) {
+      res.status(409).json({
+        error:
+          panel === 'egypt'
+            ? 'Egypt admin password is already configured.'
+            : 'Admin password is already configured.',
+      });
       return;
     }
 
-    const body = req.body as {password?: string};
     const password = String(body.password ?? '');
     if (password.length < 6) {
       res.status(400).json({error: 'Admin password must be at least 6 characters.'});
       return;
     }
 
-    store.adminPasswordHash = hashPassword(password);
+    const rawPin = String(body.pin ?? '').trim();
+    if (rawPin) {
+      const pinCheck = validateAdminPin(rawPin);
+      if (!pinCheck.valid) {
+        res.status(400).json({error: pinCheck.error ?? 'Invalid security PIN.'});
+        return;
+      }
+    }
+
+    if (panel === 'egypt') {
+      store.egyptAdminPasswordHash = hashPassword(password);
+      store.egyptAdminPinHash = rawPin ? hashPassword(rawPin) : null;
+    } else {
+      store.adminPasswordHash = hashPassword(password);
+      store.adminPinHash = rawPin ? hashPassword(rawPin) : null;
+    }
     saveStore(store);
-    const token = signAuthToken('admin_root', 'admin');
-    res.status(201).json({token});
+    const token = signAuthToken(panel === 'egypt' ? 'admin_egypt' : 'admin_root', 'admin', panel);
+    res.status(201).json({token, panel, pinEnabled: Boolean(rawPin)});
   });
 
   app.post('/api/admin/login', (req, res) => {
-    const body = req.body as {password?: string};
+    const body = req.body as {password?: string; pin?: string; panel?: string};
+    const panel = normalizeAdminPanel(body.panel ?? req.query.panel);
     const password = String(body.password ?? '');
-    const envPass = process.env.ADMIN_PASSWORD?.trim();
+    const pin = String(body.pin ?? '').trim();
+    const envPass =
+      panel === 'egypt'
+        ? process.env.EGYPT_ADMIN_PASSWORD?.trim()
+        : process.env.ADMIN_PASSWORD?.trim();
     const store = loadStore();
+    const storedHash =
+      panel === 'egypt' ? store.egyptAdminPasswordHash : store.adminPasswordHash;
+    const pinHash =
+      panel === 'egypt' ? store.egyptAdminPinHash : store.adminPinHash;
 
     let valid = false;
     if (envPass) {
       valid = verifyConstantTimeSecret(password, envPass);
-    } else if (store.adminPasswordHash) {
-      valid = verifyPassword(password, store.adminPasswordHash);
+    } else if (storedHash) {
+      valid = verifyPassword(password, storedHash);
     } else {
-      res.status(400).json({error: 'Admin setup required first.'});
+      res.status(400).json({
+        error: panel === 'egypt' ? 'Egypt admin setup required first.' : 'Admin setup required first.',
+      });
       return;
     }
 
@@ -1311,20 +1544,81 @@ async function startServer() {
       return;
     }
 
-    const token = signAuthToken('admin_root', 'admin');
-    res.json({token});
+    if (pinHash && (!pin || !verifyPassword(pin, pinHash))) {
+      res.status(401).json({error: 'Invalid security PIN.'});
+      return;
+    }
+
+    const token = signAuthToken(panel === 'egypt' ? 'admin_egypt' : 'admin_root', 'admin', panel);
+    res.json({token, panel});
+  });
+
+  app.patch('/api/admin/security', (req, res) => {
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    const body = req.body as {
+      adminPin?: string | null;
+      portalCode?: string | null;
+    };
+    const store = loadStore();
+    const isEgypt = scope === 'egypt';
+
+    if (body.adminPin !== undefined) {
+      const rawPin = body.adminPin === null ? '' : String(body.adminPin).trim();
+      if (!rawPin) {
+        if (isEgypt) store.egyptAdminPinHash = null;
+        else store.adminPinHash = null;
+      } else {
+        const check = validateAdminPin(rawPin);
+        if (!check.valid) {
+          res.status(400).json({error: check.error ?? 'Invalid security PIN.'});
+          return;
+        }
+        const hashed = hashPassword(rawPin);
+        if (isEgypt) store.egyptAdminPinHash = hashed;
+        else store.adminPinHash = hashed;
+      }
+    }
+
+    if (body.portalCode !== undefined) {
+      const rawCode = body.portalCode === null ? '' : String(body.portalCode).trim();
+      if (!rawCode) {
+        if (isEgypt) store.egyptPortalCodeHash = null;
+        else store.usaPortalCodeHash = null;
+      } else {
+        const check = validatePortalAccessCode(rawCode);
+        if (!check.valid) {
+          res.status(400).json({error: check.error ?? 'Invalid portal access code.'});
+          return;
+        }
+        const hashed = hashPassword(rawCode);
+        if (isEgypt) store.egyptPortalCodeHash = hashed;
+        else store.usaPortalCodeHash = hashed;
+      }
+    }
+
+    saveStore(store);
+    res.json({
+      security: {
+        pinEnabled: Boolean(isEgypt ? store.egyptAdminPinHash : store.adminPinHash),
+        portalLockEnabled: Boolean(isEgypt ? store.egyptPortalCodeHash : store.usaPortalCodeHash),
+      },
+    });
   });
 
   app.get('/api/admin/overview', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    const isEgypt = scope === 'egypt';
     const store = loadStore();
     let dirty = false;
-    for (const u of store.users) {
+    const scopedUsers = store.users.filter((u) => userMatchesAdminScope(scope, u));
+    for (const u of scopedUsers) {
       if (syncUserDailyTaskDate(u)) dirty = true;
     }
     if (dirty) saveStore(store);
 
-    const users = store.users.map(sanitizeUserLight);
+    const users = scopedUsers.map(sanitizeUserLight);
     const pendingKycCount = users.filter((u) => u.kycStatus === 'PENDING').length;
     const pendingTransfersCount = users.reduce(
       (sum, u) =>
@@ -1334,17 +1628,23 @@ async function startServer() {
         ).length,
       0,
     );
-    const pendingPaidTasksCount = users.filter(
-      (u) => u.taskState?.pendingPaidTask?.status === 'PENDING',
-    ).length;
+    const pendingPaidTasksCount = isEgypt
+      ? 0
+      : users.filter((u) => u.taskState?.pendingPaidTask?.status === 'PENDING').length;
     const openOrdersCount = users.reduce(
       (sum, u) => sum + u.orders.filter((o) => o.status === 'OPEN').length,
       0,
     );
     const totalUsdt = Number(
-      users.reduce((sum, u) => sum + (u.balances.USDT ?? 0) + (u.youtubeSalaryUsdt ?? 0), 0).toFixed(2),
+      users
+        .reduce(
+          (sum, u) => sum + (u.balances.USDT ?? 0) + (isEgypt ? 0 : (u.youtubeSalaryUsdt ?? 0)),
+          0,
+        )
+        .toFixed(2),
     );
-    const activeReferrals = store.referralCodes.filter((r) => r.active).length;
+    const scopedReferrals = store.referralCodes.filter((r) => referralMatchesScope(scope, r));
+    const activeReferrals = scopedReferrals.filter((r) => r.active).length;
 
     res.json({
       stats: {
@@ -1356,10 +1656,18 @@ async function startServer() {
         activeReferrals,
         totalUsdt,
       },
-      defaultTradeMode: store.defaultTradeMode,
-      supportConfig: store.supportConfig,
-      taskConfig: store.taskConfig,
-      referralCodes: store.referralCodes,
+      defaultTradeMode: getScopedTradeMode(store, scope),
+      security: {
+        pinEnabled: Boolean(isEgypt ? store.egyptAdminPinHash : store.adminPinHash),
+        portalLockEnabled: Boolean(isEgypt ? store.egyptPortalCodeHash : store.usaPortalCodeHash),
+      },
+      features: {
+        tasksEnabled: !isEgypt,
+        ytSalaryEnabled: !isEgypt,
+      },
+      supportConfig: getScopedSupportConfig(store, scope),
+      taskConfig: getScopedTaskConfig(store, scope),
+      referralCodes: scopedReferrals,
       miningPlans: store.miningPlans,
       depositNetworks: store.depositNetworks,
       coinConfigs: store.coinConfigs,
@@ -1369,9 +1677,10 @@ async function startServer() {
 
   // On-demand media endpoints so Admin overview never transfers multi-MB base64 blobs
   app.get('/api/admin/users/:userId/kyc-images', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const user = store.users.find((u) => u.id === req.params.userId);
+    const user = findScopedUser(store, scope, req.params.userId);
     if (!user || !user.kyc) {
       res.status(404).json({error: 'KYC record not found.'});
       return;
@@ -1385,9 +1694,10 @@ async function startServer() {
   });
 
   app.get('/api/admin/users/:userId/transactions/:txId/receipt', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const user = store.users.find((u) => u.id === req.params.userId);
+    const user = findScopedUser(store, scope, req.params.userId);
     const tx = user?.transactions.find((t) => t.id === req.params.txId);
     if (!tx || !tx.receiptImage) {
       res.status(404).json({error: 'Receipt image not found.'});
@@ -1398,9 +1708,14 @@ async function startServer() {
   });
 
   app.get('/api/admin/tasks/:userId/receipt', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    if (scope === 'egypt') {
+      res.status(403).json({error: 'Tasks are disabled for the Egypt panel.'});
+      return;
+    }
     const store = loadStore();
-    const user = store.users.find((u) => u.id === req.params.userId);
+    const user = findScopedUser(store, scope, req.params.userId);
     const pt = user?.taskState?.pendingPaidTask;
     if (!pt || !pt.receiptImage) {
       res.status(404).json({error: 'Task receipt not found.'});
@@ -1411,7 +1726,8 @@ async function startServer() {
   });
 
   app.patch('/api/admin/settings', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {defaultTradeMode?: TradeOutcomeMode};
     if (
       body.defaultTradeMode !== 'AUTO' &&
@@ -1422,13 +1738,18 @@ async function startServer() {
       return;
     }
     const store = loadStore();
-    store.defaultTradeMode = body.defaultTradeMode;
+    if (scope === 'egypt') {
+      store.egyptDefaultTradeMode = body.defaultTradeMode;
+    } else {
+      store.defaultTradeMode = body.defaultTradeMode;
+    }
     saveStore(store);
-    res.json({defaultTradeMode: store.defaultTradeMode});
+    res.json({defaultTradeMode: getScopedTradeMode(store, scope)});
   });
 
   app.patch('/api/admin/support', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {
       telegramHandle?: string;
       telegramUrl?: string;
@@ -1436,19 +1757,26 @@ async function startServer() {
       supportNote?: string;
     };
     const store = loadStore();
-    store.supportConfig = normalizeTelegramConfig({
-      telegramHandle: body.telegramHandle ?? store.supportConfig.telegramHandle,
+    const currentSupport = getScopedSupportConfig(store, scope);
+    const updatedSupport = normalizeTelegramConfig({
+      telegramHandle: body.telegramHandle ?? currentSupport.telegramHandle,
       telegramUrl: body.telegramUrl ?? '',
-      supportEmail: body.supportEmail ?? store.supportConfig.supportEmail,
-      supportNote: body.supportNote ?? store.supportConfig.supportNote,
+      supportEmail: body.supportEmail ?? currentSupport.supportEmail,
+      supportNote: body.supportNote ?? currentSupport.supportNote,
     });
+    if (scope === 'egypt') {
+      store.egyptSupportConfig = updatedSupport;
+    } else {
+      store.supportConfig = updatedSupport;
+    }
     saveStore(store);
-    res.json({supportConfig: store.supportConfig});
+    res.json({supportConfig: updatedSupport});
   });
 
   // ---- ADMIN USERS CRUD ----
   app.post('/api/admin/users', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {
       displayName?: string;
       email?: string;
@@ -1488,10 +1816,11 @@ async function startServer() {
       passwordHash: hashPassword(password),
       level: Math.max(0, Number(body.level) || 0),
       creditScore: Math.max(0, Math.min(100, Number(body.creditScore) || 80)),
-      youtubeSalaryUsdt: Number(Math.max(0, Number(body.youtubeSalaryUsdt) || 0).toFixed(2)),
+      youtubeSalaryUsdt:
+        scope === 'egypt' ? 0 : Number(Math.max(0, Number(body.youtubeSalaryUsdt) || 0).toFixed(2)),
       customPaidAmountUsdt: null,
       customPaidProfitPct: null,
-      region: 'USA',
+      region: scope === 'egypt' ? 'Egypt' : 'USA',
       language: 'English',
       personalInviteCode: generateInviteCode(),
       referralCodeUsed: 'ADMIN_CREATED',
@@ -1514,9 +1843,10 @@ async function startServer() {
   });
 
   app.patch('/api/admin/users/:userId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -1555,7 +1885,11 @@ async function startServer() {
     if (typeof body.creditScore === 'number' && Number.isFinite(body.creditScore)) {
       target.creditScore = Math.max(0, Math.min(100, Math.round(body.creditScore)));
     }
-    if (typeof body.youtubeSalaryUsdt === 'number' && Number.isFinite(body.youtubeSalaryUsdt)) {
+    if (
+      scope !== 'egypt' &&
+      typeof body.youtubeSalaryUsdt === 'number' &&
+      Number.isFinite(body.youtubeSalaryUsdt)
+    ) {
       target.youtubeSalaryUsdt = Number(Math.max(0, body.youtubeSalaryUsdt).toFixed(2));
     }
     if (body.customPaidAmountUsdt === null) {
@@ -1580,7 +1914,11 @@ async function startServer() {
       target.taskState.completedCount = 0;
       target.taskState.pendingPaidTask = null;
     }
-    if (body.region) target.region = String(body.region).trim();
+    if (scope === 'egypt') {
+      target.region = 'Egypt';
+    } else if (body.region) {
+      target.region = String(body.region).trim();
+    }
     if (body.language) target.language = String(body.language).trim();
     if (
       body.kycStatus === 'NOT_SUBMITTED' ||
@@ -1614,9 +1952,14 @@ async function startServer() {
   });
 
   app.post('/api/admin/users/:userId/salary', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    if (scope === 'egypt') {
+      res.status(403).json({error: 'YouTube Task Salary is disabled for the Egypt panel.'});
+      return;
+    }
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -1656,8 +1999,14 @@ async function startServer() {
   });
 
   app.patch('/api/admin/task-config', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    if (scope === 'egypt') {
+      res.status(403).json({error: 'Tasks are disabled for the Egypt panel.'});
+      return;
+    }
     const store = loadStore();
+    const targetConfig = store.taskConfig;
     const body = req.body as {
       dailyTaskLimit?: number;
       levelRules?: TaskLevelRule[];
@@ -1665,10 +2014,10 @@ async function startServer() {
     };
 
     if (typeof body.dailyTaskLimit === 'number' && Number.isFinite(body.dailyTaskLimit)) {
-      store.taskConfig.dailyTaskLimit = Math.max(4, Math.min(100, Math.round(body.dailyTaskLimit)));
+      targetConfig.dailyTaskLimit = Math.max(4, Math.min(100, Math.round(body.dailyTaskLimit)));
     }
     if (Array.isArray(body.levelRules) && body.levelRules.length > 0) {
-      store.taskConfig.levelRules = body.levelRules.map((r) => ({
+      targetConfig.levelRules = body.levelRules.map((r) => ({
         level: Math.max(0, Math.round(Number(r.level) || 0)),
         reviewRewardUsdt: Number(Math.max(0, Number(r.reviewRewardUsdt) || 0).toFixed(2)),
         paidDepositUsdt: Number(Math.max(1, Number(r.paidDepositUsdt) || 50).toFixed(2)),
@@ -1676,7 +2025,7 @@ async function startServer() {
       }));
     }
     if (Array.isArray(body.reviewSites) && body.reviewSites.length > 0) {
-      store.taskConfig.reviewSites = body.reviewSites
+      targetConfig.reviewSites = body.reviewSites
         .filter((s) => String(s.name ?? '').trim().length >= 2)
         .map((s) => ({
           id: String(s.id || `site_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`),
@@ -1689,13 +2038,18 @@ async function startServer() {
     }
 
     saveStore(store);
-    res.json({taskConfig: store.taskConfig});
+    res.json({taskConfig: targetConfig});
   });
 
   app.post('/api/admin/tasks/:userId/paid-decision', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    if (scope === 'egypt') {
+      res.status(403).json({error: 'Tasks are disabled for the Egypt panel.'});
+      return;
+    }
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -1762,20 +2116,22 @@ async function startServer() {
   });
 
   app.delete('/api/admin/users/:userId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const before = store.users.length;
-    store.users = store.users.filter((u) => u.id !== req.params.userId);
-    if (store.users.length === before) {
+    const target = findScopedUser(store, scope, req.params.userId);
+    if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
     }
+    store.users = store.users.filter((u) => u.id !== target.id);
     saveStore(store);
     res.json({ok: true});
   });
 
   app.post('/api/admin/users/:userId/balance', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {asset?: string; deltaUsdt?: number; note?: string};
     const asset = String(body.asset ?? 'USDT').trim().toUpperCase();
     const delta = Number(body.deltaUsdt);
@@ -1785,7 +2141,7 @@ async function startServer() {
     }
 
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -1811,12 +2167,22 @@ async function startServer() {
   });
 
   app.get('/api/admin/backup', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    if (scope !== 'main') {
+      res.status(403).json({error: 'Full backup is available only in Main Admin Panel.'});
+      return;
+    }
     res.json(exportStoreSnapshot());
   });
 
   app.post('/api/admin/restore', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
+    if (scope !== 'main') {
+      res.status(403).json({error: 'Full restore is available only in Main Admin Panel.'});
+      return;
+    }
     try {
       const result = importStoreBackup(req.body);
       res.json(result);
@@ -1827,7 +2193,8 @@ async function startServer() {
 
   // ---- ADMIN TRADES WIN/LOSS & CRUD ----
   app.post('/api/admin/orders/:userId/:orderId/settle', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {outcome?: 'WIN' | 'LOSS'; profitPct?: number};
     if (body.outcome !== 'WIN' && body.outcome !== 'LOSS') {
       res.status(400).json({error: 'Outcome must be WIN or LOSS.'});
@@ -1835,7 +2202,7 @@ async function startServer() {
     }
 
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     const order = target?.orders.find((o) => o.id === req.params.orderId);
     if (!target || !order) {
       res.status(404).json({error: 'Order not found.'});
@@ -1865,9 +2232,10 @@ async function startServer() {
   });
 
   app.patch('/api/admin/orders/:userId/:orderId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     const order = target?.orders.find((o) => o.id === req.params.orderId);
     if (!target || !order) {
       res.status(404).json({error: 'Order not found.'});
@@ -1896,9 +2264,10 @@ async function startServer() {
   });
 
   app.delete('/api/admin/orders/:userId/:orderId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -1910,9 +2279,10 @@ async function startServer() {
 
   // ---- ADMIN TRANSACTIONS APPROVAL & CRUD ----
   app.patch('/api/admin/transactions/:userId/:txId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     const tx = target?.transactions.find((t) => t.id === req.params.txId);
     if (!target || !tx) {
       res.status(404).json({error: 'Transaction not found.'});
@@ -1995,9 +2365,10 @@ async function startServer() {
   });
 
   app.delete('/api/admin/transactions/:userId/:txId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -2009,7 +2380,8 @@ async function startServer() {
 
   // ---- ADMIN KYC CRUD ----
   app.post('/api/admin/kyc/:userId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {decision?: KycStatus; note?: string};
     if (
       body.decision !== 'APPROVED' &&
@@ -2022,7 +2394,7 @@ async function startServer() {
     }
 
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -2039,9 +2411,10 @@ async function startServer() {
   });
 
   app.delete('/api/admin/kyc/:userId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
@@ -2054,14 +2427,17 @@ async function startServer() {
 
   // ---- ADMIN REFERRALS CRUD ----
   app.post('/api/admin/referrals', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {code?: string; label?: string; maxUses?: number};
 
     const rawCode = String(body.code ?? '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const prefix = scope === 'egypt' ? 'EGY' : 'ANC';
     const code =
       rawCode ||
-      `ANC-${Math.random().toString(36).slice(2, 6).toUpperCase()}${Math.floor(10 + Math.random() * 89)}`;
-    const label = String(body.label ?? 'Admin Invite').trim() || 'Admin Invite';
+      `${prefix}-${Math.random().toString(36).slice(2, 6).toUpperCase()}${Math.floor(10 + Math.random() * 89)}`;
+    const defaultLabel = scope === 'egypt' ? 'Egypt Invite Code' : 'USA Invite Code';
+    const label = String(body.label ?? defaultLabel).trim() || defaultLabel;
     const maxUses = Math.max(1, Math.min(100000, Number(body.maxUses) || 100));
 
     if (code.length < 4) {
@@ -2079,6 +2455,7 @@ async function startServer() {
       id: `ref_${Date.now()}`,
       code,
       label,
+      region: (scope === 'egypt' ? 'Egypt' : 'USA') as 'USA' | 'Egypt',
       maxUses,
       usedCount: 0,
       active: true,
@@ -2090,10 +2467,13 @@ async function startServer() {
   });
 
   app.patch('/api/admin/referrals/:id', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {active?: boolean; label?: string; maxUses?: number};
     const store = loadStore();
-    const record = store.referralCodes.find((r) => r.id === req.params.id);
+    const record = store.referralCodes.find(
+      (r) => r.id === req.params.id && referralMatchesScope(scope, r),
+    );
     if (!record) {
       res.status(404).json({error: 'Referral code not found.'});
       return;
@@ -2106,9 +2486,17 @@ async function startServer() {
   });
 
   app.delete('/api/admin/referrals/:id', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    store.referralCodes = store.referralCodes.filter((r) => r.id !== req.params.id);
+    const before = store.referralCodes.length;
+    store.referralCodes = store.referralCodes.filter(
+      (r) => !(r.id === req.params.id && referralMatchesScope(scope, r)),
+    );
+    if (store.referralCodes.length === before) {
+      res.status(404).json({error: 'Referral code not found.'});
+      return;
+    }
     saveStore(store);
     res.json({ok: true});
   });
@@ -2287,7 +2675,8 @@ async function startServer() {
 
   // ---- ADMIN NOTIFICATIONS & TICKETS ----
   app.post('/api/admin/notifications', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const body = req.body as {userId?: string; title?: string; message?: string};
     const title = String(body.title ?? '').trim();
     const message = String(body.message ?? '').trim();
@@ -2296,10 +2685,11 @@ async function startServer() {
       return;
     }
     const store = loadStore();
+    const scoped = store.users.filter((u) => userMatchesAdminScope(scope, u));
     const recipients =
       body.userId && body.userId !== 'ALL'
-        ? store.users.filter((u) => u.id === body.userId)
-        : store.users;
+        ? scoped.filter((u) => u.id === body.userId)
+        : scoped;
     for (const u of recipients) {
       u.notifications.unshift({
         id: `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -2314,9 +2704,10 @@ async function startServer() {
   });
 
   app.patch('/api/admin/tickets/:userId/:ticketId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     const ticket = target?.tickets.find((t) => t.id === req.params.ticketId);
     if (!target || !ticket) {
       res.status(404).json({error: 'Ticket not found.'});
@@ -2334,9 +2725,10 @@ async function startServer() {
   });
 
   app.delete('/api/admin/tickets/:userId/:ticketId', (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const scope = requireAdminScope(req, res);
+    if (!scope) return;
     const store = loadStore();
-    const target = store.users.find((u) => u.id === req.params.userId);
+    const target = findScopedUser(store, scope, req.params.userId);
     if (!target) {
       res.status(404).json({error: 'User not found.'});
       return;
