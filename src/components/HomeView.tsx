@@ -40,7 +40,7 @@ export default function HomeView({
     <div className="space-y-4 pb-6">
       {showCountryPortals && (
         <section
-          aria-label="Country portals and admin panels"
+          aria-label="Country portals"
           className="rounded-2xl border border-[#22324F] bg-[#0D1628] p-3 space-y-2.5"
         >
           <div className="flex items-center justify-between gap-2">
@@ -56,20 +56,12 @@ export default function HomeView({
                 <div className="text-[10px] font-mono text-[#8EA4C4]">ANCHORAG2026</div>
                 <div className="text-[10px] text-[#687FA0]">Tasks &amp; YT Salary ON</div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <a
-                  href="/usa"
-                  className="py-1.5 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-[10px] font-bold text-center transition-colors"
-                >
-                  Open
-                </a>
-                <a
-                  href="/usa/admin"
-                  className="py-1.5 rounded-lg bg-[#162238] border border-[#22D3EE]/45 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-[10px] font-bold text-center transition-colors"
-                >
-                  Admin
-                </a>
-              </div>
+              <a
+                href="/usa"
+                className="block w-full py-1.5 rounded-lg bg-[#22D3EE] hover:bg-[#06B6D4] text-[#04101D] text-[10px] font-bold text-center transition-colors"
+              >
+                Open USA
+              </a>
             </div>
 
             <div className="rounded-xl border border-[#F59E0B]/40 bg-[#0B1220] p-2.5 space-y-2">
@@ -78,20 +70,12 @@ export default function HomeView({
                 <div className="text-[10px] font-mono text-[#8EA4C4]">EGYPT2026</div>
                 <div className="text-[10px] text-[#687FA0]">No Tasks / No YT</div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <a
-                  href="/egypt"
-                  className="py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#04101D] text-[10px] font-bold text-center transition-colors"
-                >
-                  Open
-                </a>
-                <a
-                  href="/egypt/admin"
-                  className="py-1.5 rounded-lg bg-[#162238] border border-[#F59E0B]/45 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-[10px] font-bold text-center transition-colors"
-                >
-                  Admin
-                </a>
-              </div>
+              <a
+                href="/egypt"
+                className="block w-full py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#04101D] text-[10px] font-bold text-center transition-colors"
+              >
+                Open Egypt
+              </a>
             </div>
           </div>
         </section>

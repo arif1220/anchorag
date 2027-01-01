@@ -293,12 +293,30 @@ export default function App() {
     }
   }, [userToken, regionQuery, setUser, setUserToken]);
 
-  // Restore full live user profile immediately on page refresh / token hydration
+  // Restore full live user profile immediately and keep it auto-refreshed silently
   useEffect(() => {
-    if (userToken) {
+    if (!userToken) return;
+    refreshActiveUser();
+
+    const timer = window.setInterval(() => {
+      if (document.hidden || activeTab === 'admin' || activeTab === 'admin_egypt') return;
       refreshActiveUser();
-    }
-  }, [userToken, refreshActiveUser]);
+    }, 5000);
+
+    const handleVisibility = () => {
+      if (!document.hidden && activeTab !== 'admin' && activeTab !== 'admin_egypt') {
+        refreshActiveUser();
+      }
+    };
+    window.addEventListener('focus', handleVisibility);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', handleVisibility);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [userToken, refreshActiveUser, activeTab]);
 
   const refreshConfigAndTickers = useCallback(async () => {
     try {
@@ -383,8 +401,21 @@ export default function App() {
     const timer = window.setInterval(() => {
       if (document.hidden || activeTab === 'admin' || activeTab === 'admin_egypt') return;
       refreshConfigAndTickers();
-    }, 25000);
-    return () => window.clearInterval(timer);
+    }, 8000);
+
+    const handleVisibility = () => {
+      if (!document.hidden && activeTab !== 'admin' && activeTab !== 'admin_egypt') {
+        refreshConfigAndTickers();
+      }
+    };
+    window.addEventListener('focus', handleVisibility);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', handleVisibility);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [refreshConfigAndTickers, activeTab]);
 
   const selectedPair = useMemo(
@@ -793,7 +824,6 @@ export default function App() {
             <AccountView
               user={user}
               portalRegion={portalRegion}
-              showCountryPortals={showCountryPortals}
               markets={markets}
               supportConfig={supportConfig}
               onBackHome={() => setActiveTab('home')}
@@ -809,8 +839,6 @@ export default function App() {
               onSignOut={handleSignOut}
               onOpenInstall={triggerInstall}
               isInstalled={isInstalled}
-              onOpenAdmin={() => setActiveTab('admin')}
-              onOpenEgyptAdmin={() => setActiveTab('admin_egypt')}
               onOpenTasks={() => setActiveTab('tasks')}
             />
           )}

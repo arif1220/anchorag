@@ -309,20 +309,27 @@ export default function AdminPanelView({
     };
   }, []);
 
+  const overviewInFlightRef = useRef(false);
+
   const loadOverview = useCallback(
-    async (token: string) => {
-      setLoading(true);
+    async (token: string, options?: {silent?: boolean}) => {
+      const silent = Boolean(options?.silent);
+      if (overviewInFlightRef.current && silent) return;
+      overviewInFlightRef.current = true;
+      if (!silent) setLoading(true);
       try {
         const data = await apiFetch<AdminOverviewData>('/api/admin/overview', {token});
         setOverview(data);
-        setTgHandle(data.supportConfig.telegramHandle);
-        setTgUrl(data.supportConfig.telegramUrl);
-        setSupEmail(data.supportConfig.supportEmail);
-        setSupNote(data.supportConfig.supportNote);
-        if (data.taskConfig) {
-          setDailyLimitDraft(String(data.taskConfig.dailyTaskLimit));
-          setLevelRulesDraft(data.taskConfig.levelRules.map((r) => ({...r})));
-          setSitesDraft(data.taskConfig.reviewSites.map((s) => ({...s})));
+        if (!silent) {
+          setTgHandle(data.supportConfig.telegramHandle);
+          setTgUrl(data.supportConfig.telegramUrl);
+          setSupEmail(data.supportConfig.supportEmail);
+          setSupNote(data.supportConfig.supportNote);
+          if (data.taskConfig) {
+            setDailyLimitDraft(String(data.taskConfig.dailyTaskLimit));
+            setLevelRulesDraft(data.taskConfig.levelRules.map((r) => ({...r})));
+            setSitesDraft(data.taskConfig.reviewSites.map((s) => ({...s})));
+          }
         }
         setAuthError(null);
       } catch (err) {
@@ -331,11 +338,12 @@ export default function AdminPanelView({
           onSetAdminToken(null);
           setOverview(null);
           setAuthError('Session expired. Please sign in again.');
-        } else {
+        } else if (!silent) {
           showNotice(err instanceof Error ? err.message : 'Unable to refresh admin data.');
         }
       } finally {
-        setLoading(false);
+        overviewInFlightRef.current = false;
+        if (!silent) setLoading(false);
       }
     },
     [onSetAdminToken, showNotice],
@@ -344,7 +352,20 @@ export default function AdminPanelView({
   useEffect(() => {
     if (adminToken) {
       loadOverview(adminToken);
-      return;
+      const timer = window.setInterval(() => {
+        if (document.hidden) return;
+        loadOverview(adminToken, {silent: true});
+      }, 5000);
+      const handleVisibility = () => {
+        if (!document.hidden) loadOverview(adminToken, {silent: true});
+      };
+      window.addEventListener('focus', handleVisibility);
+      document.addEventListener('visibilitychange', handleVisibility);
+      return () => {
+        window.clearInterval(timer);
+        window.removeEventListener('focus', handleVisibility);
+        document.removeEventListener('visibilitychange', handleVisibility);
+      };
     }
     apiFetch<{needsSetup: boolean; pinEnabled?: boolean}>(`/api/admin/status?panel=${panel}`)
       .then((res) => {
@@ -1014,7 +1035,7 @@ export default function AdminPanelView({
                       ? 'First-time setup — create password for Egypt country panel (6+ chars).'
                       : 'First-time setup — create your admin password (6+ chars).'
                     : isEgypt
-                      ? 'Manage Egypt country users, KYC, tasks & payouts separately.'
+                      ? 'Manage Egypt country users, KYC, trades & payouts separately.'
                       : 'Your session stays signed in even after refreshing.'}
                 </p>
               </div>

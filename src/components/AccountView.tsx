@@ -19,7 +19,6 @@ import {
   LogOut,
   Plus,
   Send,
-  Shield,
   ShieldCheck,
   Trash2,
   Upload,
@@ -53,7 +52,6 @@ type AccountSubView =
 interface AccountViewProps {
   user: UserSession | null;
   portalRegion?: 'USA' | 'Egypt';
-  showCountryPortals?: boolean;
   markets: MarketPair[];
   supportConfig: SupportConfig;
   onBackHome: () => void;
@@ -84,8 +82,6 @@ interface AccountViewProps {
   onSignOut: () => void;
   onOpenInstall: () => void;
   isInstalled?: boolean;
-  onOpenAdmin: () => void;
-  onOpenEgyptAdmin: () => void;
   onOpenTasks: () => void;
 }
 
@@ -106,7 +102,6 @@ const SUBVIEW_TITLES: Record<AccountSubView, string> = {
 export default function AccountView({
   user,
   portalRegion = 'USA',
-  showCountryPortals = false,
   markets,
   supportConfig,
   onBackHome,
@@ -122,8 +117,6 @@ export default function AccountView({
   onSignOut,
   onOpenInstall,
   isInstalled = false,
-  onOpenAdmin,
-  onOpenEgyptAdmin,
   onOpenTasks,
 }: AccountViewProps) {
   const [subView, setSubView] = useState<AccountSubView>('menu');
@@ -549,73 +542,6 @@ export default function AccountView({
           </form>
         </section>
 
-        {isEgyptPortal ? (
-          <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3 border border-[#F59E0B]/30">
-            <div className="space-y-1">
-              <div className="text-xs font-bold tracking-wider text-[#FCD34D]">
-                EGYPT ADMIN PANEL
-              </div>
-              <p className="text-[11px] text-[#8EA4C4]">
-                Dedicated panel for Egypt country users, KYC, trades, and payouts
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenEgyptAdmin}
-              className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Egypt Admin</span>
-            </button>
-          </section>
-        ) : (
-          <div className="space-y-3">
-            <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="text-xs font-bold tracking-wider text-[#E6EEF8]">ADMIN PANEL (USA)</div>
-                <p className="text-[11px] text-[#8EA4C4]">
-                  Manage USA users, win/loss trades, KYC, coins, and referrals
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#22D3EE]/50 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Open Admin</span>
-              </button>
-            </section>
-
-            {showCountryPortals && (
-              <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3 border border-[#F59E0B]/35">
-                <div className="space-y-1">
-                  <div className="text-xs font-bold tracking-wider text-[#FCD34D]">
-                    EGYPT PORTAL &amp; ADMIN
-                  </div>
-                  <p className="text-[11px] text-[#8EA4C4]">
-                    Separate Egypt app (/egypt) &amp; Admin (/egypt/admin) — No Tasks / No YT Salary
-                  </p>
-                </div>
-                <div className="flex flex-col gap-1.5 shrink-0">
-                  <a
-                    href="/egypt"
-                    className="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#04101D] text-[11px] font-bold text-center"
-                  >
-                    Open Egypt
-                  </a>
-                  <a
-                    href="/egypt/admin"
-                    className="px-3 py-1.5 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-[11px] font-bold text-center"
-                  >
-                    Egypt Admin
-                  </a>
-                </div>
-              </section>
-            )}
-          </div>
-        )}
-
         {!isInstalled && (
           <section className="ac-card rounded-2xl p-4 flex items-center justify-between gap-3">
             <div className="space-y-1">
@@ -940,70 +866,6 @@ export default function AccountView({
               <ChevronRight className="w-4 h-4 text-[#687FA0]" aria-hidden="true" />
             </button>
           </div>
-
-          {/* Region-Locked Admin Panel Access */}
-          {isEgyptPortal ? (
-            <div className="ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3 border border-[#F59E0B]/30">
-              <div>
-                <div className="text-xs font-bold text-[#FCD34D]">EGYPT ADMIN PANEL</div>
-                <div className="text-[10px] text-[#8EA4C4]">
-                  Egypt country users, KYC, trades &amp; payouts
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenEgyptAdmin}
-                className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Egypt Admin</span>
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-[#E6EEF8]">ADMIN CONTROL PANEL (USA)</div>
-                  <div className="text-[10px] text-[#8EA4C4]">
-                    USA users, Win/Loss control, KYC approvals &amp; coin CRUD
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenAdmin}
-                  className="px-3.5 py-2 rounded-lg bg-[#162238] border border-[#22D3EE]/50 hover:bg-[#22D3EE]/15 text-[#22D3EE] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Open Admin</span>
-                </button>
-              </div>
-
-              {showCountryPortals && (
-                <div className="ac-card rounded-2xl p-3.5 flex items-center justify-between gap-3 border border-[#F59E0B]/35">
-                  <div>
-                    <div className="text-xs font-bold text-[#FCD34D]">EGYPT PORTAL &amp; ADMIN</div>
-                    <div className="text-[10px] text-[#8EA4C4]">
-                      Open /egypt or /egypt/admin — No Tasks / No YT Salary
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <a
-                      href="/egypt"
-                      className="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#04101D] text-[11px] font-bold"
-                    >
-                      Egypt
-                    </a>
-                    <a
-                      href="/egypt/admin"
-                      className="px-3 py-1.5 rounded-lg bg-[#162238] border border-[#F59E0B]/50 hover:bg-[#F59E0B]/15 text-[#FCD34D] text-[11px] font-bold"
-                    >
-                      Admin
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
 
           {/* Sign Out */}
           <button
